@@ -26,7 +26,7 @@ Use **read** scope for reads, or **read and write** to post comments. The MCP re
 
 User mode sends every request with the configured user's token, including when per-project tokens are also present. Comment authorship comes from that token; you cannot supply a different author. The backend marks posted comments with `via_api: true` and handles normal subscriptions and notifications.
 
-Configure exactly one of `userToken` or `accountToken` in a file, or one of `ROLLBAR_USER_ACCESS_TOKEN` or `ROLLBAR_ACCOUNT_ACCESS_TOKEN` in the environment. Configuring both token types in the selected source fails at startup. A selected file supplies the entire configuration; its credentials and API endpoint are not merged with environment values.
+Configure exactly one of `userToken` or `accountToken` in a file, or one of `ROLLBAR_USER_ACCESS_TOKEN` or `ROLLBAR_ACCOUNT_ACCESS_TOKEN` in the environment. Configuring both token types in the selected source fails at startup. The selected source supplies the entire configuration; credentials and API endpoints are not merged across sources.
 
 Use `list-projects` to find the project name or numeric ID for the tools' `project` argument. It is optional when your user token can see exactly one enabled project. A token supplied only through the legacy `ROLLBAR_ACCESS_TOKEN` setting is not inferred to be a user token; set `ROLLBAR_USER_ACCESS_TOKEN` explicitly for posting comments or starting agent tasks.
 
@@ -86,15 +86,15 @@ Multiple projects:
 }
 ```
 
-Config file lookup order:
+Configuration priority:
 
-1. `ROLLBAR_CONFIG_FILE` env var
-2. `~/.rollbar-mcp.json` in home directory
-3. `ROLLBAR_ACCESS_TOKEN`, `ROLLBAR_ACCOUNT_ACCESS_TOKEN`, or `ROLLBAR_USER_ACCESS_TOKEN` env var
+1. File explicitly selected by `ROLLBAR_CONFIG_FILE`
+2. `ROLLBAR_ACCESS_TOKEN`, `ROLLBAR_ACCOUNT_ACCESS_TOKEN`, or `ROLLBAR_USER_ACCESS_TOKEN` environment variable, with optional `ROLLBAR_API_BASE`
+3. `~/.rollbar-mcp.json` in the home directory
 
-The server does not automatically load `.env` or `.rollbar-mcp.json` from the working directory. Configure environment variables in your MCP client, or explicitly select a configuration file. If a selected file is missing or invalid, the server exits instead of falling back to another source.
+The server does not automatically load `.env` or `.rollbar-mcp.json` from the working directory. Configure environment variables in your MCP client, or explicitly select a configuration file. Environment configuration takes precedence over the home file when at least one token variable is non-blank. It uses `ROLLBAR_API_BASE` or the default API endpoint, never the endpoint from the home file. If an explicitly selected file is missing or a selected configuration is invalid, the server exits instead of falling back to another source.
 
-In files, `apiBase` accepts HTTPS on `rollbar.com` subdomains, `api-staging.rollbardev.com`, and `devNN-moxapi.rollbar.dev` (where `NN` is two digits). Files and environment configuration also accept HTTP or HTTPS on `localhost`, `127.0.0.1` and `::1` for local development. For any other custom HTTPS endpoint, configure both the token and `ROLLBAR_API_BASE` through the MCP client environment, with no configuration file selected or present in your home directory. API base URLs cannot contain credentials, query parameters or fragments.
+In files, `apiBase` accepts HTTPS on `rollbar.com` subdomains, `api-staging.rollbardev.com`, and `devNN-moxapi.rollbar.dev` (where `NN` is two digits). Files and environment configuration also accept HTTP or HTTPS on `localhost`, `127.0.0.1` and `::1` for local development. For any other custom HTTPS endpoint, configure both the token and `ROLLBAR_API_BASE` through the MCP client environment, without setting `ROLLBAR_CONFIG_FILE`. Environment credentials take precedence even if a home configuration file exists. API base URLs cannot contain credentials, query parameters or fragments.
 
 Required scopes:
 

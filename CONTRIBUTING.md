@@ -38,7 +38,7 @@ In your Claude Code MCP config (e.g. `.mcp.json`):
 }
 ```
 
-To use a config file instead, set `"ROLLBAR_CONFIG_FILE": "/path/to/.rollbar-mcp.json"` in `env` (or omit it to use `~/.rollbar-mcp.json`). Explicit paths must be absolute or start with `~/`, which is expanded from your home directory. Keep all tokens and the endpoint in the same configuration source. Files support HTTPS endpoints on `rollbar.com` subdomains, `api-staging.rollbardev.com`, and `devNN-moxapi.rollbar.dev` (two digits), plus HTTP(S) on `localhost`, `127.0.0.1` or `::1`. Other custom HTTPS endpoints require environment-only configuration: supply the token and `ROLLBAR_API_BASE` in `env` and ensure no config file is selected or present in your home directory.
+To use a config file instead, set `"ROLLBAR_CONFIG_FILE": "/path/to/.rollbar-mcp.json"` in `env` (or omit it and leave the environment token variables unset to use `~/.rollbar-mcp.json`). Explicit paths must be absolute or start with `~/`, which is expanded from your home directory. Keep all tokens and the endpoint in the same configuration source. Files support HTTPS endpoints on `rollbar.com` subdomains, `api-staging.rollbardev.com`, and `devNN-moxapi.rollbar.dev` (two digits), plus HTTP(S) on `localhost`, `127.0.0.1` or `::1`. Other custom HTTPS endpoints require environment-only configuration: supply the token and `ROLLBAR_API_BASE` in `env` without setting `ROLLBAR_CONFIG_FILE`. The priority is an explicitly selected file, then environment credentials, then the home file; values from different sources are not combined.
 
 ### Run your local installation from your IDE
 

@@ -66,7 +66,7 @@ describe("configuration source selection", () => {
     expect(process.exit).not.toHaveBeenCalled();
   });
 
-  it.each(["home", "explicit"] as const)(
+  it.each(["explicit"] as const)(
     "keeps %s file credentials separate from environment credentials",
     async (source) => {
       useFile(
@@ -218,8 +218,10 @@ describe("API endpoint policy", () => {
         "keeps the selected token and endpoint together: %s",
         async (apiBase) => {
           useFile({ userToken: "file-user", apiBase: `${apiBase}/` }, source);
-          vi.stubEnv("ROLLBAR_USER_ACCESS_TOKEN", "ignored-env-user");
-          vi.stubEnv("ROLLBAR_API_BASE", defaultApi);
+          if (source === "explicit") {
+            vi.stubEnv("ROLLBAR_USER_ACCESS_TOKEN", "ignored-env-user");
+            vi.stubEnv("ROLLBAR_API_BASE", defaultApi);
+          }
 
           const config = await import("../../src/config.js");
 

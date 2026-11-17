@@ -176,3 +176,115 @@ describe("working-directory configuration", () => {
     },
   );
 });
+
+describe("configuration priority", () => {
+  describe.each([undefined, "https://env.example/api/1"])(
+    "environment API base %s",
+    (apiBase) => {
+      it.each(tokens)("prefers %s over the home file", async (tokenName) => {
+        writeFileSync(
+          path.join(fixtures.home, ".rollbar-mcp.json"),
+          JSON.stringify({
+            userToken: "home-user",
+            apiBase: "http://localhost:12345/api/1",
+          }),
+        );
+        vi.stubEnv(tokenName, "env-user");
+        vi.stubEnv("ROLLBAR_API_BASE", apiBase);
+
+        const { resolveAuthContext } = await import("../../src/config.js");
+        const expectedApi = apiBase ?? defaultApi;
+        expect(await resolveAuthContext(undefined)).toMatchObject({
+          token: "env-user",
+          apiBase: expectedApi,
+          projectId: 123,
+        });
+        expect(process.exit).not.toHaveBeenCalled();
+        expect(fetch).toHaveBeenCalled();
+        for (const [url, options] of vi.mocked(fetch).mock.calls) {
+          expect(url).toBe(`${expectedApi}/projects`);
+          expect(options?.headers).toHaveProperty(
+            "X-Rollbar-Access-Token",
+            "env-user",
+          );
+        }
+      });
+    },
+  );
+
+  it("uses environment credentials even when the home file is malformed", async () => {
+    writeFileSync(
+      path.join(fixtures.home, ".rollbar-mcp.json"),
+      "{ invalid json",
+    );
+    vi.stubEnv("ROLLBAR_USER_ACCESS_TOKEN", "env-user");
+    const { resolveUserAuthContext } = await import("../../src/config.js");
+    expect(resolveUserAuthContext()).toEqual({
+      token: "env-user",
+      tokenType: "user",
+      apiBase: defaultApi,
+    });
+    expect(process.exit).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the home file when environment tokens are blank without mixing endpoints", async () => {
+    writeFileSync(
+      path.join(fixtures.home, ".rollbar-mcp.json"),
+      JSON.stringify({
+        userToken: "home-user",
+        apiBase: "http://localhost:12345/api/1",
+      }),
+    );
+    for (const name of tokens) vi.stubEnv(name, "  ");
+    vi.stubEnv("ROLLBAR_API_BASE", "https://env.example/api/1");
+    const { resolveUserAuthContext } = await import("../../src/config.js");
+    expect(resolveUserAuthContext()).toEqual({
+      token: "home-user",
+      tokenType: "user",
+      apiBase: "http://localhost:12345/api/1",
+    });
+    expect(process.exit).not.toHaveBeenCalled();
+  });
+
+  it.each(["endpoint", "credentials"])(
+    "rejects invalid environment %s without falling back to home",
+    async (invalid) => {
+      writeFileSync(
+        path.join(fixtures.home, ".rollbar-mcp.json"),
+        JSON.stringify({ userToken: "home-user" }),
+      );
+      vi.stubEnv("ROLLBAR_USER_ACCESS_TOKEN", "env-user");
+      if (invalid === "endpoint")
+        vi.stubEnv("ROLLBAR_API_BASE", "http://env.example/api/1");
+      else vi.stubEnv("ROLLBAR_ACCOUNT_ACCESS_TOKEN", "env-account");
+      await import("../../src/config.js");
+      expect(process.exit).toHaveBeenCalledWith(1);
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it("prefers an explicitly selected file over both environment and home settings", async () => {
+    writeFileSync(
+      path.join(fixtures.home, ".rollbar-mcp.json"),
+      JSON.stringify({ userToken: "home-user" }),
+    );
+    const selected = path.join(directory, "selected.json");
+    writeFileSync(
+      selected,
+      JSON.stringify({
+        userToken: "selected-user",
+        apiBase: "http://localhost:12345/api/1",
+      }),
+    );
+    vi.stubEnv("ROLLBAR_CONFIG_FILE", selected);
+    vi.stubEnv("ROLLBAR_USER_ACCESS_TOKEN", "env-user");
+    vi.stubEnv("ROLLBAR_API_BASE", "https://env.example/api/1");
+    const { resolveUserAuthContext } = await import("../../src/config.js");
+    expect(resolveUserAuthContext()).toEqual({
+      token: "selected-user",
+      tokenType: "user",
+      apiBase: "http://localhost:12345/api/1",
+    });
+    expect(process.exit).not.toHaveBeenCalled();
+  });
+});

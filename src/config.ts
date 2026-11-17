@@ -275,25 +275,7 @@ function loadConfig(): ResolvedConfig {
     );
   }
 
-  // 2. ~/.rollbar-mcp.json. A selected file supplies the entire configuration;
-  // credentials and API endpoints are never completed from another source.
-  const homePath = path.join(homedir(), ".rollbar-mcp.json");
-  try {
-    const fromHome = loadProjectsFromFile(homePath);
-    if (fromHome) {
-      return {
-        projects: fromHome.projects,
-        ...resolveAccountCredentials(fromHome),
-        apiBase: fromHome.apiBase,
-      };
-    }
-  } catch (error) {
-    return exitWithError(
-      error instanceof Error ? error.message : "Invalid Rollbar config file",
-    );
-  }
-
-  // 3. Project, account, or user token environment variables.
+  // 2. Project, account, or user token environment variables.
   const token = process.env.ROLLBAR_ACCESS_TOKEN?.trim();
   let credentials: ReturnType<typeof resolveAccountCredentials>;
   try {
@@ -333,6 +315,24 @@ function loadConfig(): ResolvedConfig {
       apiBase,
       isLegacyEnvToken: token !== undefined && token.length > 0,
     };
+  }
+
+  // 3. ~/.rollbar-mcp.json. A selected file supplies the entire configuration;
+  // credentials and API endpoints are never completed from another source.
+  const homePath = path.join(homedir(), ".rollbar-mcp.json");
+  try {
+    const fromHome = loadProjectsFromFile(homePath);
+    if (fromHome) {
+      return {
+        projects: fromHome.projects,
+        ...resolveAccountCredentials(fromHome),
+        apiBase: fromHome.apiBase,
+      };
+    }
+  } catch (error) {
+    return exitWithError(
+      error instanceof Error ? error.message : "Invalid Rollbar config file",
+    );
   }
 
   return exitWithError(

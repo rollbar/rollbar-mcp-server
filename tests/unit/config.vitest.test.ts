@@ -258,7 +258,8 @@ describe("config", () => {
     expect(process.exit).toHaveBeenCalledWith(1);
   });
 
-  it("should exit when home config exists but is invalid instead of falling back to env", async () => {
+  it("should exit when the home config is invalid and no environment token is set", async () => {
+    delete process.env.ROLLBAR_ACCESS_TOKEN;
     existsSyncMock.mockImplementation(
       (p: string) =>
         p.endsWith(".rollbar-mcp.json") && !p.startsWith(process.cwd()),
