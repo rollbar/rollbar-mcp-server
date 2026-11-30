@@ -64,7 +64,10 @@ describe("runOAuthCommand", () => {
 
   beforeEach(async () => {
     ({ dir, cleanup } = await makeTempDir());
-    store = new TokenStore(path.join(dir, "auth", "rollbar-mcp@rollbar.com.json"));
+    store = new TokenStore(path.join(dir, "auth", "rollbar-mcp@rollbar.com.json"), {
+      issuer: "https://rollbar.com",
+      clientId: "rollbar-mcp",
+    });
     out = [];
     err = [];
   });
@@ -176,6 +179,20 @@ describe("runOAuthCommand", () => {
     it("deletes an unreadable login without revoking", async () => {
       await mkdir(path.dirname(store.filePath), { recursive: true });
       await writeFile(store.filePath, "garbage");
+      const fetchFn = vi.fn();
+      await expect(
+        runOAuthCommand("logout", [], context({ fetchFn })),
+      ).resolves.toBe(0);
+      expect(fetchFn).not.toHaveBeenCalled();
+      await expect(store.read()).resolves.toBeNull();
+    });
+
+    it("never sends another issuer's login to this one", async () => {
+      await mkdir(path.dirname(store.filePath), { recursive: true });
+      await writeFile(
+        store.filePath,
+        JSON.stringify({ ...stored, issuer: "https://rollbar.example" }),
+      );
       const fetchFn = vi.fn();
       await expect(
         runOAuthCommand("logout", [], context({ fetchFn })),

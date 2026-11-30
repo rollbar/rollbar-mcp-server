@@ -260,7 +260,7 @@ export async function runOAuthCommand(
       throw new UsageError(`"${command}" takes no options.`);
     }
     const settings = getOAuthSettings(ctx.env);
-    const store = new TokenStore(getTokenFilePath(settings, ctx.env));
+    const store = new TokenStore(getTokenFilePath(settings, ctx.env), settings);
     switch (command) {
       case "login":
         return await login(args, settings, store, ctx);

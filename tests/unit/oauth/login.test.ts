@@ -383,7 +383,21 @@ describe("loginWithBrowser", () => {
         /for a different client/,
       ));
 
-    it("accepts an audience list that includes this client", async () => {
+    it("refuses other audiences as well as this client", () =>
+      failsWith(
+        (nonce) => ({
+          id_token: makeIdToken(nonce, { aud: ["rollbar-mcp", "rollbar-cli"] }),
+        }),
+        /for other clients as well as rollbar-mcp/,
+      ));
+
+    it("refuses a token authorized for another client", () =>
+      failsWith(
+        (nonce) => ({ id_token: makeIdToken(nonce, { azp: "rollbar-cli" }) }),
+        /issued to a different client/,
+      ));
+
+    it("accepts an audience list of only this client", async () => {
       const browser = fakeBrowser(approve());
       const fetchFn = vi.fn(async () =>
         jsonResponse({
@@ -391,7 +405,8 @@ describe("loginWithBrowser", () => {
           token_type: "bearer",
           expires_in: 60,
           id_token: makeIdToken(nonceOf(browser)(), {
-            aud: ["rollbar-mcp", "other"],
+            aud: ["rollbar-mcp"],
+            azp: "rollbar-mcp",
           }),
         }),
       );

@@ -47,6 +47,15 @@ describe("token file location", () => {
       ),
     ).toBe(path.join("/cfg", "auth", "rollbar-mcp@localhost_8080.json"));
   });
+
+  it("tells issuers on the same host apart by their path", () => {
+    expect(
+      getTokenFilePath(
+        { clientId: "rollbar-mcp", issuer: "https://example.com/tenant-a" },
+        { ROLLBAR_CONFIG_DIR: "/cfg" },
+      ),
+    ).toBe(path.join("/cfg", "auth", "rollbar-mcp@example.com_tenant-a.json"));
+  });
 });
 
 describe("TokenStore", () => {
@@ -58,6 +67,7 @@ describe("TokenStore", () => {
     ({ dir, cleanup } = await makeTempDir());
     store = new TokenStore(
       path.join(dir, "config", "auth", "rollbar-mcp@rollbar.com.json"),
+      { issuer: "https://rollbar.com", clientId: "rollbar-mcp" },
     );
   });
 
@@ -124,6 +134,16 @@ describe("TokenStore", () => {
     await mkdir(path.dirname(store.filePath), { recursive: true });
     await writeFile(store.filePath, JSON.stringify({ version: 2 }));
     await expect(store.read()).rejects.toThrow(/not in the expected format/);
+  });
+
+  it.each([
+    ["issuer", { issuer: "https://rollbar.example" }],
+    ["client", { clientId: "rollbar-cli" }],
+  ])("refuses a login of another %s", async (_, other) => {
+    await store.write({ ...login, ...other });
+    await expect(store.read()).rejects.toThrow(
+      /is for rollbar-(mcp|cli) at https:\/\/rollbar\.(com|example), not rollbar-mcp at https:\/\/rollbar\.com\./,
+    );
   });
 
   it("deletes the login, and reports whether there was one", async () => {

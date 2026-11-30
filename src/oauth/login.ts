@@ -277,10 +277,22 @@ function checkIdToken(
       `The ID token was issued by ${String(claims.iss)}, not ${expected.issuer}.`,
     );
   }
+  // This client trusts no other audience, so this must be the only one, and
+  // the authorized party, if named, must be this client too.
   const audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
   if (!audience.includes(expected.clientId)) {
     throw new LoginError(
       `The ID token is for a different client, not ${expected.clientId}.`,
+    );
+  }
+  if (audience.length > 1) {
+    throw new LoginError(
+      `The ID token is for other clients as well as ${expected.clientId}.`,
+    );
+  }
+  if (claims.azp !== undefined && claims.azp !== expected.clientId) {
+    throw new LoginError(
+      `The ID token was issued to a different client, not ${expected.clientId}.`,
     );
   }
   if (claims.nonce !== expected.nonce) {

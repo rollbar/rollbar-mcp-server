@@ -34,20 +34,27 @@ export function getConfigDir(env: NodeJS.ProcessEnv = process.env): string {
   return override ? path.resolve(override) : path.join(homedir(), ".rollbar");
 }
 
+type LoginOwner = Pick<OAuthSettings, "clientId" | "issuer">;
+
 /**
  * One file per client and authorization server, so a login to another
  * environment is never sent to production, e.g.
- * ~/.rollbar/auth/rollbar-mcp@rollbar.com.json.
+ * ~/.rollbar/auth/rollbar-mcp@rollbar.com.json. The name holds the issuer's
+ * host, port and path.
  */
 export function getTokenFilePath(
-  settings: Pick<OAuthSettings, "clientId" | "issuer">,
+  settings: LoginOwner,
   env: NodeJS.ProcessEnv = process.env,
 ): string {
-  const host = new URL(settings.issuer).host.replace(/[^A-Za-z0-9.-]/g, "_");
+  const { host, pathname } = new URL(settings.issuer);
+  const issuer = (pathname === "/" ? host : host + pathname).replace(
+    /[^A-Za-z0-9.-]/g,
+    "_",
+  );
   return path.join(
     getConfigDir(env),
     "auth",
-    `${settings.clientId}@${host}.json`,
+    `${settings.clientId}@${issuer}.json`,
   );
 }
 
@@ -59,9 +66,15 @@ function isNotFound(error: unknown): boolean {
  * Keeps one login in a file only its owner can read: the directory is
  * created 0700 and the file 0600. Each write goes to a temp file that is
  * then renamed over the old one, so a reader never sees half a file.
+ *
+ * It reads back only a login of `owner`'s client and issuer, so a token is
+ * never sent to a server other than the one that issued it.
  */
 export class TokenStore {
-  constructor(readonly filePath: string) {}
+  constructor(
+    readonly filePath: string,
+    private readonly owner: LoginOwner,
+  ) {}
 
   private get dir(): string {
     return path.dirname(this.filePath);
@@ -100,6 +113,12 @@ export class TokenStore {
     if (!parsed.success) {
       throw new Error(
         `The stored Rollbar login in ${this.filePath} is not in the expected format.`,
+      );
+    }
+    const { issuer, clientId } = parsed.data;
+    if (issuer !== this.owner.issuer || clientId !== this.owner.clientId) {
+      throw new Error(
+        `The stored Rollbar login in ${this.filePath} is for ${clientId} at ${issuer}, not ${this.owner.clientId} at ${this.owner.issuer}.`,
       );
     }
     return parsed.data;
