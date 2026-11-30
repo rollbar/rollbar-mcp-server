@@ -1,37 +1,18 @@
 #!/usr/bin/env node
 
+// `login`, `logout` and `status` run as terminal commands; anything else
+// starts the MCP server. The server is imported only when it's needed: its
+// config module exits when no token is configured, which is exactly when
+// someone runs `login`.
+
 import "./load-env.js";
 import "./utils/proxy.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { registerAllTools } from "./tools/index.js";
-import { registerAllResources } from "./resources/index.js";
+import { isOAuthCommand, runOAuthCommand } from "./oauth/commands.js";
 
-// Create server instance
-const server = new McpServer(
-  {
-    name: "rollbar",
-    version: "0.0.1",
-  },
-  {
-    capabilities: {
-      resources: {},
-      tools: {},
-    },
-  },
-);
+const command = process.argv[2];
 
-// Register all tools
-registerAllResources(server);
-registerAllTools(server);
-
-async function main() {
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
-  console.error("Rollbar MCP Server running on stdio");
+if (isOAuthCommand(command)) {
+  process.exitCode = await runOAuthCommand(command, process.argv.slice(3));
+} else {
+  await import("./server.js");
 }
-
-main().catch((error) => {
-  console.error("Fatal error in main():", error);
-  process.exit(1);
-});
