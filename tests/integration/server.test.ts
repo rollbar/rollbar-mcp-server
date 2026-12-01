@@ -333,6 +333,59 @@ describe('MCP Server Integration', () => {
     }
   }, 10000);
 
+  it('runs the status command with no Rollbar configuration', async () => {
+    const { execFile, exec } = await import('node:child_process');
+    const { mkdtemp, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const { promisify } = await import('node:util');
+
+    // Built here too, so this test doesn't depend on running after the one above.
+    await promisify(exec)('npm run build');
+
+    const testDirectory = await mkdtemp(join(tmpdir(), 'rollbar-mcp-status-'));
+    try {
+      const env = { ...process.env };
+      for (const name of [
+        'ROLLBAR_ACCESS_TOKEN',
+        'ROLLBAR_ACCOUNT_ACCESS_TOKEN',
+        'ROLLBAR_USER_ACCESS_TOKEN',
+        'ROLLBAR_CONFIG_FILE',
+        'ROLLBAR_OAUTH_ISSUER',
+      ]) {
+        delete env[name];
+      }
+      // HOME too, so no ~/.rollbar-mcp.json is in reach.
+      env.HOME = testDirectory;
+      env.USERPROFILE = testDirectory;
+      env.ROLLBAR_CONFIG_DIR = join(testDirectory, 'rollbar');
+
+      const serverPath = fileURLToPath(
+        new URL('../../build/index.js', import.meta.url)
+      );
+      const result = await new Promise<{ code: number | null; stdout: string; stderr: string }>(
+        (resolve) => {
+          execFile(
+            process.execPath,
+            [serverPath, 'status'],
+            { cwd: testDirectory, env },
+            (error, stdout, stderr) => {
+              resolve({ code: error ? (error.code as number) : 0, stdout, stderr });
+            },
+          );
+        },
+      );
+
+      // Config loading would have exited with "No Rollbar configuration found".
+      expect(result.stderr).toBe('');
+      expect(result.stdout).toContain('Not logged in to Rollbar.');
+      expect(result.code).toBe(1);
+    } finally {
+      await rm(testDirectory, { recursive: true, force: true });
+    }
+  }, 30000);
+
   it('should handle concurrent tool registration', () => {
     server = new McpServer({
       name: 'rollbar',
