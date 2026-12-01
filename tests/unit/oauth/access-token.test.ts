@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -160,6 +160,56 @@ describe("AccessTokenSource", () => {
     await expect(waiting).resolves.toBe("access-6");
     expect(fetchFn).toHaveBeenCalledTimes(1);
     expect(bodyOf(fetchFn.mock.calls[0])).toMatchObject({ refresh_token: "refresh-5" });
+  });
+
+  describe("when another process may have taken over", () => {
+    beforeEach(async () => {
+      await store.write({ ...stored, accessTokenExpiresAt: NOW - 1 });
+    });
+
+    const other: StoredLogin = {
+      ...stored,
+      accessToken: "access-other",
+      refreshToken: "refresh-other",
+    };
+
+    it("stops a refresh whose lock is lost while the request is out", async () => {
+      // Notices the loss within a second.
+      store = new TokenStore(store.filePath, settings, { lockStaleMs: 2000 });
+      const fetchFn = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+        await rm(`${store.filePath}.lock`, { recursive: true });
+        return new Promise<Response>((_resolve, reject) => {
+          init!.signal!.addEventListener("abort", () =>
+            reject(init!.signal!.reason),
+          );
+        });
+      });
+      await expect(source(fetchFn).get()).rejects.toThrow(
+        /^Couldn't refresh the Rollbar login: Lost the lock on /,
+      );
+      expect((await store.read())?.refreshToken).toBe("refresh-1");
+    });
+
+    it("doesn't overwrite a login stored during the refresh", async () => {
+      const issue = rotatingTokenEndpoint();
+      const fetchFn = vi.fn(async (url: string | URL, init?: RequestInit) => {
+        await store.write(other);
+        return issue(url, init);
+      });
+      await expect(source(fetchFn).get()).rejects.toThrow(
+        "Another process changed the stored Rollbar login during the refresh. Try again.",
+      );
+      await expect(store.read()).resolves.toEqual(other);
+    });
+
+    it("doesn't delete a login stored during a refresh Rollbar refused", async () => {
+      const fetchFn = vi.fn(async () => {
+        await store.write(other);
+        return jsonResponse({ error: "invalid_grant" }, 400);
+      });
+      await expect(source(fetchFn).get()).rejects.toThrow(/Another process changed/);
+      await expect(store.read()).resolves.toEqual(other);
+    });
   });
 
   it("deletes a login Rollbar has ended, and says to log in", async () => {

@@ -160,13 +160,14 @@ async function login(
   });
   // Read what's replaced only now, under the lock: a refresh or another
   // login may have changed it while the browser was open.
-  const previous = await store.withLock(async () => {
+  const previous = await store.withLock(async (signal) => {
     let current: StoredLogin | null = null;
     try {
       current = await store.read();
     } catch {
       // Unreadable; the new login replaces it.
     }
+    signal.throwIfAborted();
     await store.write(result);
     return current;
   });
@@ -205,13 +206,14 @@ async function logout(
   }
   // Under the lock, so a refresh in progress finishes first and the
   // tokens revoked are the latest.
-  const removed = await store.withLock(async () => {
+  const removed = await store.withLock(async (signal) => {
     let stored: StoredLogin | null = null;
     try {
       stored = await store.read();
     } catch {
       // Unreadable, so it can't be revoked; it's deleted all the same.
     }
+    signal.throwIfAborted();
     return { stored, deleted: await store.delete() };
   });
   if (!removed.deleted) {

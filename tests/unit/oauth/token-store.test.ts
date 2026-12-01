@@ -2,6 +2,7 @@ import {
   chmod,
   mkdir,
   readdir,
+  rm,
   stat,
   utimes,
   writeFile,
@@ -188,13 +189,32 @@ describe("TokenStore", () => {
       const impatient = new TokenStore(
         store.filePath,
         { issuer: "https://rollbar.com", clientId: "rollbar-mcp" },
-        500,
+        { lockWaitMs: 500 },
       );
       await store.withLock(async () => {
         await expect(impatient.withLock(async () => "never")).rejects.toThrow(
           `Another process has held the lock on ${store.filePath} for over 0.5 seconds.`,
         );
       });
+    });
+
+    it("tells what it runs when the lock is lost", async () => {
+      const quick = new TokenStore(
+        store.filePath,
+        { issuer: "https://rollbar.com", clientId: "rollbar-mcp" },
+        { lockStaleMs: 2000 },
+      );
+      const reason = await quick.withLock(async (signal) => {
+        expect(signal.aborted).toBe(false);
+        // As if another process had taken it over; the next update, within
+        // a second, finds it gone.
+        await rm(`${store.filePath}.lock`, { recursive: true });
+        await new Promise((resolve) =>
+          signal.addEventListener("abort", resolve, { once: true }),
+        );
+        return signal.reason as Error;
+      });
+      expect(reason.message).toMatch(/^Lost the lock on .*\.json:/);
     });
 
     it("takes over a lock left by a process that died", async () => {

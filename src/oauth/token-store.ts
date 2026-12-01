@@ -8,11 +8,17 @@ import type { OAuthSettings } from "./settings.js";
 
 // A holder touches its lock every 5 seconds, and a lock untouched for 10 is
 // taken as left by a process that died.
-const LOCK_STALE_MS = 10_000;
+const DEFAULT_LOCK_STALE_MS = 10_000;
 // How long to wait for another process's lock. It's held for at most one
 // token request, which times out after 30 seconds.
 const DEFAULT_LOCK_WAIT_MS = 45_000;
 const LOCK_RETRY_MS = 250;
+
+export interface LockOptions {
+  lockWaitMs?: number;
+  // At least 2 seconds.
+  lockStaleMs?: number;
+}
 
 const StoredLoginSchema = z.object({
   version: z.literal(1),
@@ -83,7 +89,7 @@ export class TokenStore {
   constructor(
     readonly filePath: string,
     private readonly owner: LoginOwner,
-    private readonly lockWaitMs = DEFAULT_LOCK_WAIT_MS,
+    private readonly lockOptions: LockOptions = {},
   ) {}
 
   private get dir(): string {
@@ -166,8 +172,17 @@ export class TokenStore {
    * Runs `fn` holding a lock that other processes using this file wait for.
    * A change that depends on what's stored, such as spending its one-time
    * refresh token, reads and writes the file inside `fn`.
+   *
+   * `signal` aborts if the lock is lost, which happens only if this process
+   * stalls, or the computer sleeps, long enough for another process to take
+   * the lock over. `fn` passes it to any request it makes, and calls
+   * `signal.throwIfAborted()` before changing the file. The loss is noticed
+   * only on the lock's next update, so a change that must not overwrite
+   * another process's also checks what's stored first.
    */
-  async withLock<T>(fn: () => Promise<T>): Promise<T> {
+  async withLock<T>(fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const waitMs = this.lockOptions.lockWaitMs ?? DEFAULT_LOCK_WAIT_MS;
+    const lost = new AbortController();
     await this.ensureDir();
     let release: () => Promise<void>;
     try {
@@ -175,33 +190,33 @@ export class TokenStore {
         lockfilePath: `${this.filePath}.lock`,
         // The login file needn't exist yet.
         realpath: false,
-        stale: LOCK_STALE_MS,
+        stale: this.lockOptions.lockStaleMs ?? DEFAULT_LOCK_STALE_MS,
         retries: {
-          retries: Math.ceil(this.lockWaitMs / LOCK_RETRY_MS),
+          retries: Math.ceil(waitMs / LOCK_RETRY_MS),
           factor: 1,
           minTimeout: LOCK_RETRY_MS,
           maxTimeout: LOCK_RETRY_MS,
         },
-        // The default throws from a timer, which would end the process. The
-        // lock is lost only if this process stalled past LOCK_STALE_MS.
+        // Instead of the default, which throws from a timer and so would end
+        // the process.
         onCompromised: (error) => {
-          console.error(
-            `Warning: lost the lock on ${this.filePath}: ${error.message}`,
+          lost.abort(
+            new Error(`Lost the lock on ${this.filePath}: ${error.message}`),
           );
         },
       });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ELOCKED") {
         throw new Error(
-          `Another process has held the lock on ${this.filePath} for over ${this.lockWaitMs / 1000} seconds.`,
+          `Another process has held the lock on ${this.filePath} for over ${waitMs / 1000} seconds.`,
         );
       }
       throw error;
     }
     try {
-      return await fn();
+      return await fn(lost.signal);
     } finally {
-      // Fails only if the lock was lost, which has been reported.
+      // Fails only if the lock was lost, which `fn` has been told.
       await release().catch(() => undefined);
     }
   }

@@ -63,13 +63,13 @@ export class AccessTokenSource {
     if (this.isUsable(stored, rejected)) {
       return stored.accessToken;
     }
-    return this.store.withLock(async () => {
+    return this.store.withLock(async (signal) => {
       // Another process may have refreshed while this one waited.
       const current = await this.read();
       if (this.isUsable(current, rejected)) {
         return current.accessToken;
       }
-      return (await this.refresh(current)).accessToken;
+      return (await this.refresh(current, signal)).accessToken;
     });
   }
 
@@ -95,8 +95,30 @@ export class AccessTokenSource {
     return login;
   }
 
+  /**
+   * Throws unless the file can still be changed: the lock is held, and the
+   * file still holds the refresh token this refresh spent. If the lock was
+   * lost, another process may have refreshed or logged in since, and what it
+   * stored must not be overwritten or deleted.
+   */
+  private async checkUnchanged(
+    login: StoredLogin,
+    signal: AbortSignal,
+  ): Promise<void> {
+    signal.throwIfAborted();
+    const current = await this.store.read().catch(() => null);
+    if (current?.refreshToken !== login.refreshToken) {
+      throw new Error(
+        "Another process changed the stored Rollbar login during the refresh. Try again.",
+      );
+    }
+  }
+
   // Call holding the lock, with the login just read from the file.
-  private async refresh(login: StoredLogin): Promise<StoredLogin> {
+  private async refresh(
+    login: StoredLogin,
+    signal: AbortSignal,
+  ): Promise<StoredLogin> {
     if (!login.refreshToken) {
       throw new LoginRequiredError(
         "The Rollbar login has expired, and it has no refresh token.",
@@ -113,13 +135,17 @@ export class AccessTokenSource {
         fetchFn: (url, init) =>
           this.fetchFn(url, {
             ...init,
-            signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+            signal: AbortSignal.any([
+              signal,
+              AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+            ]),
           }),
       });
     } catch (error) {
       if (error instanceof OAuthError && error.errorCode === "invalid_grant") {
         // The login has expired, been revoked, or had its refresh token used
         // twice. It can never work again.
+        await this.checkUnchanged(login, signal);
         await this.store.delete();
         throw new LoginRequiredError(
           "The Rollbar login has ended: it expired or was revoked.",
@@ -145,6 +171,7 @@ export class AccessTokenSource {
       // Absent means unchanged (RFC 6749 section 5.1).
       scope: tokens.scope ?? login.scope,
     };
+    await this.checkUnchanged(login, signal);
     await this.store.write(refreshed);
     return refreshed;
   }
