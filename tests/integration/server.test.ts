@@ -386,6 +386,111 @@ describe('MCP Server Integration', () => {
     }
   }, 30000);
 
+  it('refreshes the stored login once when several processes need it at the same time', async () => {
+    const { exec, execFile } = await import('node:child_process');
+    const { createServer } = await import('node:http');
+    const { mkdtemp, readFile, rm, writeFile } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const { promisify } = await import('node:util');
+
+    await promisify(exec)('npm run build');
+
+    // A token endpoint that rotates refresh tokens and, like Rollbar's, takes
+    // each one only once. Slow enough that every process asks while the first
+    // refresh is still in flight.
+    const presented: string[] = [];
+    const used = new Set<string>();
+    const tokenServer = createServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk) => (body += chunk));
+      req.on('end', () => {
+        const token = new URLSearchParams(body).get('refresh_token') ?? '';
+        presented.push(token);
+        res.setHeader('Content-Type', 'application/json');
+        if (req.url !== '/oauth2/token' || token !== 'refresh-1' || used.has(token)) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ error: 'invalid_grant' }));
+          return;
+        }
+        used.add(token);
+        setTimeout(() => {
+          res.end(
+            JSON.stringify({
+              access_token: 'access-2',
+              token_type: 'Bearer',
+              expires_in: 900,
+              refresh_token: 'refresh-2',
+            }),
+          );
+        }, 500);
+      });
+    });
+    await new Promise<void>((resolve) => tokenServer.listen(0, '127.0.0.1', resolve));
+    const issuer = `http://127.0.0.1:${(tokenServer.address() as { port: number }).port}`;
+
+    const testDirectory = await mkdtemp(join(tmpdir(), 'rollbar-mcp-refresh-'));
+    try {
+      const buildDir = fileURLToPath(new URL('../../build/oauth/', import.meta.url));
+      const env = {
+        ...process.env,
+        ROLLBAR_CONFIG_DIR: join(testDirectory, 'rollbar'),
+        ROLLBAR_OAUTH_ISSUER: issuer,
+      };
+      const script = join(testDirectory, 'get-token.mjs');
+      await writeFile(
+        script,
+        `
+        import { pathToFileURL } from 'node:url';
+        const load = (name) => import(pathToFileURL(${JSON.stringify(buildDir)} + name).href);
+        const { getOAuthSettings } = await load('settings.js');
+        const { getTokenFilePath, TokenStore } = await load('token-store.js');
+        const { AccessTokenSource } = await load('access-token.js');
+        const settings = getOAuthSettings(process.env);
+        const store = new TokenStore(getTokenFilePath(settings, process.env), settings);
+        if (process.argv[2] === 'seed') {
+          await store.write({
+            version: 1,
+            issuer: settings.issuer,
+            clientId: settings.clientId,
+            accessToken: 'access-1',
+            accessTokenExpiresAt: Date.now() - 1000,
+            refreshToken: 'refresh-1',
+            user: { id: 'rollbar-7' },
+            createdAt: Date.now(),
+          });
+        } else {
+          console.log(await new AccessTokenSource(settings, store).get());
+        }
+        `,
+      );
+      const run = (arg: string) =>
+        new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
+          execFile(process.execPath, [script, arg], { env }, (error, stdout, stderr) => {
+            resolve({ code: error ? (error.code as number) : 0, stdout, stderr });
+          });
+        });
+
+      expect((await run('seed')).code).toBe(0);
+      const results = await Promise.all([1, 2, 3, 4].map(() => run('get')));
+
+      for (const result of results) {
+        expect(result).toMatchObject({ code: 0, stderr: '' });
+        expect(result.stdout.trim()).toBe('access-2');
+      }
+      // One refresh; a second use of refresh-1 would have ended the login.
+      expect(presented).toEqual(['refresh-1']);
+      const stored = JSON.parse(
+        await readFile(join(testDirectory, 'rollbar', 'auth', `rollbar-mcp@127.0.0.1_${new URL(issuer).port}.json`), 'utf8'),
+      );
+      expect(stored.refreshToken).toBe('refresh-2');
+    } finally {
+      tokenServer.close();
+      await rm(testDirectory, { recursive: true, force: true });
+    }
+  }, 60000);
+
   it('should handle concurrent tool registration', () => {
     server = new McpServer({
       name: 'rollbar',

@@ -6,7 +6,11 @@ import path from "node:path";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { openSystemBrowser, type BrowserOpener } from "./browser.js";
 import { loginWithBrowser } from "./login.js";
-import { getOAuthSettings, type OAuthSettings } from "./settings.js";
+import {
+  getOAuthSettings,
+  LOGIN_COMMAND,
+  type OAuthSettings,
+} from "./settings.js";
 import {
   getTokenFilePath,
   TokenStore,
@@ -21,8 +25,6 @@ export function isOAuthCommand(
 ): value is OAuthCommand {
   return (OAUTH_COMMANDS as readonly string[]).includes(value ?? "");
 }
-
-export const LOGIN_COMMAND = "npx -y @rollbar/mcp-server login";
 
 const USAGE = `Usage: rollbar-mcp-server [login [--callback-port <port>] | logout | status]
 
@@ -148,13 +150,6 @@ async function login(
       `Can't save a login in ${path.dirname(store.filePath)}: ${errorMessage(error)}. Set ROLLBAR_CONFIG_DIR to a directory you can write to.`,
     );
   }
-  let previous: StoredLogin | null = null;
-  try {
-    previous = await store.read();
-  } catch {
-    // Unreadable; the new login replaces it.
-  }
-
   const result = await loginWithBrowser({
     settings,
     openBrowser: ctx.openBrowser,
@@ -163,7 +158,18 @@ async function login(
     fetchFn: ctx.fetchFn,
     now: ctx.now,
   });
-  await store.write(result);
+  // Read what's replaced only now, under the lock: a refresh or another
+  // login may have changed it while the browser was open.
+  const previous = await store.withLock(async () => {
+    let current: StoredLogin | null = null;
+    try {
+      current = await store.read();
+    } catch {
+      // Unreadable; the new login replaces it.
+    }
+    await store.write(result);
+    return current;
+  });
 
   // The replaced login can't be used any more, so end its grant too.
   if (previous) {
@@ -192,26 +198,34 @@ async function logout(
   store: TokenStore,
   ctx: CommandContext,
 ): Promise<number> {
-  let stored: StoredLogin | null = null;
-  let unreadable = false;
-  try {
-    stored = await store.read();
-  } catch {
-    unreadable = true;
-  }
-  if (!stored && !unreadable) {
+  if ((await store.read().catch(() => undefined)) === null) {
+    // Nothing stored; don't create the directory just to lock it.
     ctx.out("Not logged in to Rollbar.");
     return 0;
   }
-  if (stored) {
-    const failure = await revokeLogin(settings, stored, ctx.fetchFn);
+  // Under the lock, so a refresh in progress finishes first and the
+  // tokens revoked are the latest.
+  const removed = await store.withLock(async () => {
+    let stored: StoredLogin | null = null;
+    try {
+      stored = await store.read();
+    } catch {
+      // Unreadable, so it can't be revoked; it's deleted all the same.
+    }
+    return { stored, deleted: await store.delete() };
+  });
+  if (!removed.deleted) {
+    ctx.out("Not logged in to Rollbar.");
+    return 0;
+  }
+  if (removed.stored) {
+    const failure = await revokeLogin(settings, removed.stored, ctx.fetchFn);
     if (failure) {
       ctx.err(
         `Couldn't revoke the login with Rollbar (${failure}). Rollbar keeps it until it expires.`,
       );
     }
   }
-  await store.delete();
   ctx.out(`Logged out of Rollbar and deleted ${store.filePath}.`);
   return 0;
 }

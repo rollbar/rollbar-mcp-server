@@ -2,8 +2,17 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { lock } from "proper-lockfile";
 import { z } from "zod";
 import type { OAuthSettings } from "./settings.js";
+
+// A holder touches its lock every 5 seconds, and a lock untouched for 10 is
+// taken as left by a process that died.
+const LOCK_STALE_MS = 10_000;
+// How long to wait for another process's lock. It's held for at most one
+// token request, which times out after 30 seconds.
+const DEFAULT_LOCK_WAIT_MS = 45_000;
+const LOCK_RETRY_MS = 250;
 
 const StoredLoginSchema = z.object({
   version: z.literal(1),
@@ -74,6 +83,7 @@ export class TokenStore {
   constructor(
     readonly filePath: string,
     private readonly owner: LoginOwner,
+    private readonly lockWaitMs = DEFAULT_LOCK_WAIT_MS,
   ) {}
 
   private get dir(): string {
@@ -149,6 +159,50 @@ export class TokenStore {
         return false;
       }
       throw error;
+    }
+  }
+
+  /**
+   * Runs `fn` holding a lock that other processes using this file wait for.
+   * A change that depends on what's stored, such as spending its one-time
+   * refresh token, reads and writes the file inside `fn`.
+   */
+  async withLock<T>(fn: () => Promise<T>): Promise<T> {
+    await this.ensureDir();
+    let release: () => Promise<void>;
+    try {
+      release = await lock(this.filePath, {
+        lockfilePath: `${this.filePath}.lock`,
+        // The login file needn't exist yet.
+        realpath: false,
+        stale: LOCK_STALE_MS,
+        retries: {
+          retries: Math.ceil(this.lockWaitMs / LOCK_RETRY_MS),
+          factor: 1,
+          minTimeout: LOCK_RETRY_MS,
+          maxTimeout: LOCK_RETRY_MS,
+        },
+        // The default throws from a timer, which would end the process. The
+        // lock is lost only if this process stalled past LOCK_STALE_MS.
+        onCompromised: (error) => {
+          console.error(
+            `Warning: lost the lock on ${this.filePath}: ${error.message}`,
+          );
+        },
+      });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ELOCKED") {
+        throw new Error(
+          `Another process has held the lock on ${this.filePath} for over ${this.lockWaitMs / 1000} seconds.`,
+        );
+      }
+      throw error;
+    }
+    try {
+      return await fn();
+    } finally {
+      // Fails only if the lock was lost, which has been reported.
+      await release().catch(() => undefined);
     }
   }
 

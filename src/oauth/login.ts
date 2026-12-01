@@ -3,7 +3,10 @@ import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { exchangeAuthorization } from "@modelcontextprotocol/sdk/client/auth.js";
 import { OAuthError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
-import type { OAuthMetadata } from "@modelcontextprotocol/sdk/shared/auth.js";
+import type {
+  OAuthMetadata,
+  OAuthTokens,
+} from "@modelcontextprotocol/sdk/shared/auth.js";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { BrowserOpener } from "./browser.js";
 import type { OAuthSettings } from "./settings.js";
@@ -89,7 +92,7 @@ export function buildAuthorizationUrl(
 }
 
 // Text from the redirect is printed to the terminal; drop control characters.
-function printable(value: string): string {
+export function printable(value: string): string {
   // eslint-disable-next-line no-control-regex
   return value.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").slice(0, 300);
 }
@@ -246,7 +249,7 @@ function waitForCallback(
   };
 }
 
-function buildMetadata(settings: OAuthSettings): OAuthMetadata {
+export function buildMetadata(settings: OAuthSettings): OAuthMetadata {
   return {
     issuer: settings.issuer,
     authorization_endpoint: settings.authorizationEndpoint,
@@ -311,6 +314,27 @@ function checkIdToken(
       "The ID token has expired. Check that this computer's clock is right.",
     );
   }
+}
+
+export function checkTokenType(tokens: OAuthTokens): void {
+  if (tokens.token_type.toLowerCase() !== "bearer") {
+    throw new LoginError(
+      `Rollbar issued an unexpected token type, "${printable(tokens.token_type)}".`,
+    );
+  }
+}
+
+/** When a just-issued access token expires, in epoch milliseconds. */
+export function accessTokenExpiry(
+  tokens: OAuthTokens,
+  issuedAt: number,
+): number {
+  if (tokens.expires_in !== undefined) {
+    return issuedAt + tokens.expires_in * 1000;
+  }
+  const exp = decodeJwtPayload(tokens.access_token)?.exp;
+  // Unknown: treat it as expired, so it's refreshed before it's used.
+  return typeof exp === "number" ? exp * 1000 : issuedAt;
 }
 
 export interface BrowserLoginOptions {
@@ -399,11 +423,7 @@ export async function loginWithBrowser(
     throw error;
   }
 
-  if (tokens.token_type.toLowerCase() !== "bearer") {
-    throw new LoginError(
-      `Rollbar issued an unexpected token type, "${printable(tokens.token_type)}".`,
-    );
-  }
+  checkTokenType(tokens);
   if (!tokens.id_token) {
     throw new LoginError("Rollbar issued no ID token.");
   }
@@ -420,12 +440,6 @@ export async function loginWithBrowser(
   });
 
   const accessClaims = decodeJwtPayload(tokens.access_token) ?? {};
-  const accessTokenExpiresAt =
-    tokens.expires_in !== undefined
-      ? issuedAt + tokens.expires_in * 1000
-      : typeof accessClaims.exp === "number"
-        ? accessClaims.exp * 1000
-        : issuedAt;
   const accountId =
     typeof accessClaims.rollbar_account_id === "number" &&
     Number.isInteger(accessClaims.rollbar_account_id)
@@ -437,7 +451,7 @@ export async function loginWithBrowser(
     issuer: settings.issuer,
     clientId: settings.clientId,
     accessToken: tokens.access_token,
-    accessTokenExpiresAt,
+    accessTokenExpiresAt: accessTokenExpiry(tokens, issuedAt),
     refreshToken: tokens.refresh_token,
     // Absent means the requested scopes were granted (RFC 6749 section 5.1).
     scope: tokens.scope ?? settings.scope,
