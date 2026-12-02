@@ -1,4 +1,4 @@
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -208,6 +208,7 @@ describe("runOAuthCommand", () => {
       ).resolves.toBe(0);
       expect(out).toEqual(["Not logged in to Rollbar."]);
       expect(fetchFn).not.toHaveBeenCalled();
+      expect(await readdir(dir)).toEqual([]);
     });
   });
 
@@ -254,6 +255,29 @@ describe("runOAuthCommand", () => {
       expect(Object.fromEntries(revoke![1]!.body as URLSearchParams)).toMatchObject(
         { token: "refresh-secret" },
       );
+      expect((await store.read())?.refreshToken).toBe("refresh-1");
+    });
+
+    it("revokes the login stored when it finishes, not when it started", async () => {
+      await store.write(stored);
+      const { ctx, fetchFn, browser } = loginContext();
+      // A refresh rotates the stored tokens while the browser is open.
+      const openBrowser = vi.fn(async (url: string) => {
+        await store.write({ ...stored, refreshToken: "refresh-rotated" });
+        return browser.openBrowser(url);
+      });
+
+      await expect(
+        runOAuthCommand("login", [], { ...ctx, openBrowser }),
+      ).resolves.toBe(0);
+
+      const revokes = fetchFn.mock.calls.filter(([url]) =>
+        String(url).endsWith("/oauth2/revoke"),
+      );
+      expect(revokes).toHaveLength(1);
+      expect(
+        Object.fromEntries(revokes[0][1]!.body as URLSearchParams),
+      ).toMatchObject({ token: "refresh-rotated" });
       expect((await store.read())?.refreshToken).toBe("refresh-1");
     });
 

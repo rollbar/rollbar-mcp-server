@@ -9,6 +9,8 @@ export const OAUTH_CLIENT_ID = "rollbar-mcp";
 // write doesn't imply read on Rollbar's API, so both are requested.
 export const OAUTH_SCOPE = "openid profile email offline_access read write";
 
+export const LOGIN_COMMAND = "npx -y @rollbar/mcp-server login";
+
 const DEFAULT_ISSUER = "https://rollbar.com";
 const DEFAULT_RESOURCE = "https://api.rollbar.com";
 
