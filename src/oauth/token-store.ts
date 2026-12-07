@@ -2,8 +2,23 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { lock } from "proper-lockfile";
 import { z } from "zod";
 import type { OAuthSettings } from "./settings.js";
+
+// A holder touches its lock every 5 seconds, and a lock untouched for 10 is
+// taken as left by a process that died.
+const DEFAULT_LOCK_STALE_MS = 10_000;
+// How long to wait for another process's lock. It's held for at most one
+// token request, which times out after 30 seconds.
+const DEFAULT_LOCK_WAIT_MS = 45_000;
+const LOCK_RETRY_MS = 250;
+
+export interface LockOptions {
+  lockWaitMs?: number;
+  // At least 2 seconds.
+  lockStaleMs?: number;
+}
 
 const StoredLoginSchema = z.object({
   version: z.literal(1),
@@ -74,6 +89,7 @@ export class TokenStore {
   constructor(
     readonly filePath: string,
     private readonly owner: LoginOwner,
+    private readonly lockOptions: LockOptions = {},
   ) {}
 
   private get dir(): string {
@@ -149,6 +165,59 @@ export class TokenStore {
         return false;
       }
       throw error;
+    }
+  }
+
+  /**
+   * Runs `fn` holding a lock that other processes using this file wait for.
+   * A change that depends on what's stored, such as spending its one-time
+   * refresh token, reads and writes the file inside `fn`.
+   *
+   * `signal` aborts if the lock is lost, which happens only if this process
+   * stalls, or the computer sleeps, long enough for another process to take
+   * the lock over. `fn` passes it to any request it makes, and calls
+   * `signal.throwIfAborted()` before changing the file. The loss is noticed
+   * only on the lock's next update, so a change that must not overwrite
+   * another process's also checks what's stored first.
+   */
+  async withLock<T>(fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const waitMs = this.lockOptions.lockWaitMs ?? DEFAULT_LOCK_WAIT_MS;
+    const lost = new AbortController();
+    await this.ensureDir();
+    let release: () => Promise<void>;
+    try {
+      release = await lock(this.filePath, {
+        lockfilePath: `${this.filePath}.lock`,
+        // The login file needn't exist yet.
+        realpath: false,
+        stale: this.lockOptions.lockStaleMs ?? DEFAULT_LOCK_STALE_MS,
+        retries: {
+          retries: Math.ceil(waitMs / LOCK_RETRY_MS),
+          factor: 1,
+          minTimeout: LOCK_RETRY_MS,
+          maxTimeout: LOCK_RETRY_MS,
+        },
+        // Instead of the default, which throws from a timer and so would end
+        // the process.
+        onCompromised: (error) => {
+          lost.abort(
+            new Error(`Lost the lock on ${this.filePath}: ${error.message}`),
+          );
+        },
+      });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ELOCKED") {
+        throw new Error(
+          `Another process has held the lock on ${this.filePath} for over ${waitMs / 1000} seconds.`,
+        );
+      }
+      throw error;
+    }
+    try {
+      return await fn(lost.signal);
+    } finally {
+      // Fails only if the lock was lost, which `fn` has been told.
+      await release().catch(() => undefined);
     }
   }
 

@@ -1,4 +1,12 @@
-import { chmod, mkdir, readdir, stat, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  readdir,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -144,6 +152,80 @@ describe("TokenStore", () => {
     await expect(store.read()).rejects.toThrow(
       /is for rollbar-(mcp|cli) at https:\/\/rollbar\.(com|example), not rollbar-mcp at https:\/\/rollbar\.com\./,
     );
+  });
+
+  describe("withLock", () => {
+    it("returns what it runs returns, and leaves no lock behind", async () => {
+      await expect(store.withLock(async () => "done")).resolves.toBe("done");
+      expect(await readdir(path.dirname(store.filePath))).toEqual([]);
+    });
+
+    it("runs one holder at a time", async () => {
+      const events: string[] = [];
+      const hold = (name: string) =>
+        store.withLock(async () => {
+          events.push(`${name} in`);
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          events.push(`${name} out`);
+        });
+      await Promise.all([hold("a"), hold("b")]);
+      // Either may go first, but neither starts before the other finishes.
+      expect([
+        ["a in", "a out", "b in", "b out"],
+        ["b in", "b out", "a in", "a out"],
+      ]).toContainEqual(events);
+    });
+
+    it("lets go when what it runs fails", async () => {
+      await expect(
+        store.withLock(async () => {
+          throw new Error("boom");
+        }),
+      ).rejects.toThrow("boom");
+      await expect(store.withLock(async () => "again")).resolves.toBe("again");
+    });
+
+    it("gives up on a lock another process keeps holding", async () => {
+      const impatient = new TokenStore(
+        store.filePath,
+        { issuer: "https://rollbar.com", clientId: "rollbar-mcp" },
+        { lockWaitMs: 500 },
+      );
+      await store.withLock(async () => {
+        await expect(impatient.withLock(async () => "never")).rejects.toThrow(
+          `Another process has held the lock on ${store.filePath} for over 0.5 seconds.`,
+        );
+      });
+    });
+
+    it("tells what it runs when the lock is lost", async () => {
+      const quick = new TokenStore(
+        store.filePath,
+        { issuer: "https://rollbar.com", clientId: "rollbar-mcp" },
+        { lockStaleMs: 2000 },
+      );
+      const reason = await quick.withLock(async (signal) => {
+        expect(signal.aborted).toBe(false);
+        // As if another process had taken it over; the next update, within
+        // a second, finds it gone.
+        await rm(`${store.filePath}.lock`, { recursive: true });
+        await new Promise((resolve) =>
+          signal.addEventListener("abort", resolve, { once: true }),
+        );
+        return signal.reason as Error;
+      });
+      expect(reason.message).toMatch(/^Lost the lock on .*\.json:/);
+    });
+
+    it("takes over a lock left by a process that died", async () => {
+      const lockPath = `${store.filePath}.lock`;
+      await mkdir(lockPath, { recursive: true });
+      const minuteAgo = new Date(Date.now() - 60_000);
+      await utimes(lockPath, minuteAgo, minuteAgo);
+      const started = Date.now();
+      await expect(store.withLock(async () => "taken")).resolves.toBe("taken");
+      expect(Date.now() - started).toBeLessThan(1000);
+    });
   });
 
   it("deletes the login, and reports whether there was one", async () => {
