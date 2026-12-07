@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { resolveAuthContext } from "../config.js";
 import type {
   RollbarApiResponse,
@@ -21,7 +21,7 @@ export function registerPostItemCommentTool(server: McpServer) {
     {
       description:
         "Post a comment as the connected Rollbar user. Requires a configured user token with read and write scope and project comment permission. May notify subscribers. The backend limits the full stored comment data to 65,535 bytes. Do not automatically retry an uncertain result: this operation is not idempotent.",
-      inputSchema: {
+      inputSchema: z.object({
         ...itemSelectorParams,
         project: buildProjectParam(),
         comment: z
@@ -30,7 +30,7 @@ export function registerPostItemCommentTool(server: McpServer) {
           .describe(
             "Comment text. Author identity is taken from the connected user's token.",
           ),
-      },
+      }),
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,

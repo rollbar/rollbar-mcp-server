@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { ResourceTemplate } from '@modelcontextprotocol/server';
+import type { McpServer } from '@modelcontextprotocol/server';
 import { mockSuccessfulReplayResponse } from '../../fixtures/rollbar-responses.js';
 
 vi.mock('../../../src/utils/api.js', () => ({
@@ -47,7 +47,7 @@ describe('replay resource registration', () => {
     makeRollbarRequestMock = makeRollbarRequest as any;
     resourceSpy = vi.fn();
     server = {
-      resource: resourceSpy
+      registerResource: resourceSpy
     } as any;
   });
 
@@ -101,7 +101,7 @@ describe('read replay resource handler', () => {
       }
     );
 
-    server = { resource: resourceSpy } as any;
+    server = { registerResource: resourceSpy } as any;
     replayModule.registerReplayResource(server);
 
     replayUri = replayModule.buildReplayResourceUri(
@@ -173,7 +173,7 @@ describe('read replay resource handler', () => {
     const resourceSpy2 = vi.fn((_n: string, _t: unknown, _m: unknown, handler: unknown) => {
       multiProjectReadCallback = handler as typeof readCallback;
     });
-    const server2 = { resource: resourceSpy2 } as any;
+    const server2 = { registerResource: resourceSpy2 } as any;
     replayMod.registerReplayResource(server2);
 
     const uri = new URL(replayUri);
@@ -218,7 +218,7 @@ describe('read replay resource handler', () => {
     const resourceSpy3 = vi.fn((_n: string, _t: unknown, _m: unknown, handler: unknown) => {
       hybridReadCallback = handler as typeof readCallback;
     });
-    const server3 = { resource: resourceSpy3 } as any;
+    const server3 = { registerResource: resourceSpy3 } as any;
     replayMod.registerReplayResource(server3);
 
     const uri = new URL(replayUri);
@@ -261,7 +261,7 @@ describe('read replay resource handler', () => {
     const resourceSpyAccountOnly = vi.fn((_n: string, _t: unknown, _m: unknown, handler: unknown) => {
       accountModeReadCallback = handler as typeof readCallback;
     });
-    const serverAccountOnly = { resource: resourceSpyAccountOnly } as any;
+    const serverAccountOnly = { registerResource: resourceSpyAccountOnly } as any;
     replayMod.registerReplayResource(serverAccountOnly);
 
     const uri = new URL(replayUri);
@@ -305,7 +305,7 @@ describe('read replay resource handler', () => {
     const resourceSpy4 = vi.fn((_n: string, _t: unknown, _m: unknown, handler: unknown) => {
       noProjectReadCallback = handler as typeof readCallback;
     });
-    const server4 = { resource: resourceSpy4 } as any;
+    const server4 = { registerResource: resourceSpy4 } as any;
     replayMod.registerReplayResource(server4);
 
     const uri = new URL(replayUri);
@@ -345,7 +345,7 @@ describe('read replay resource handler', () => {
     const resourceSpy5 = vi.fn((_n: string, _t: unknown, _m: unknown, handler: unknown) => {
       guardReadCallback = handler as typeof readCallback;
     });
-    const server5 = { resource: resourceSpy5 } as any;
+    const server5 = { registerResource: resourceSpy5 } as any;
     replayMod.registerReplayResource(server5);
 
     const uri = new URL(replayUri);

@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { z } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { PROJECTS, getAccountModeInfo, resolveAuthContext } from "../config.js";
 import { buildProjectParam } from "../utils/project-params.js";
 import {
@@ -54,23 +54,25 @@ async function writeReplayToFile(
 }
 
 export function registerGetReplayTool(server: McpServer) {
-  server.tool(
+  server.registerTool(
     "get-replay",
-    "Get replay data for a specific session replay in Rollbar",
     {
-      environment: z
-        .string()
-        .min(1)
-        .describe("Environment name (e.g., production)"),
-      sessionId: z
-        .string()
-        .min(1)
-        .describe("Session identifier that owns the replay"),
-      replayId: z.string().min(1).describe("Replay identifier to retrieve"),
-      delivery: DELIVERY_MODE.optional().describe(
-        "How to return the replay payload. Defaults to 'file' (writes JSON to a temp file); 'resource' returns a rollbar:// link.",
-      ),
-      project: buildProjectParam(),
+      description: "Get replay data for a specific session replay in Rollbar",
+      inputSchema: z.object({
+        environment: z
+          .string()
+          .min(1)
+          .describe("Environment name (e.g., production)"),
+        sessionId: z
+          .string()
+          .min(1)
+          .describe("Session identifier that owns the replay"),
+        replayId: z.string().min(1).describe("Replay identifier to retrieve"),
+        delivery: DELIVERY_MODE.optional().describe(
+          "How to return the replay payload. Defaults to 'file' (writes JSON to a temp file); 'resource' returns a rollbar:// link.",
+        ),
+        project: buildProjectParam(),
+      }),
     },
     async ({ environment, sessionId, replayId, delivery, project }) => {
       const deliveryMode = delivery ?? "file";

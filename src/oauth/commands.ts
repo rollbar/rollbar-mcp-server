@@ -3,7 +3,7 @@
 // someone runs `login`.
 
 import path from "node:path";
-import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
+import type { FetchLike } from "@modelcontextprotocol/client";
 import { openSystemBrowser, type BrowserOpener } from "./browser.js";
 import { loginWithBrowser } from "./login.js";
 import {

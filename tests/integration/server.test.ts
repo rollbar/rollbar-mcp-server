@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { McpServer } from '@modelcontextprotocol/server';
+import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { registerAllTools } from '../../src/tools/index.js';
 
 // Mock the config to provide PROJECTS and resolveProject
@@ -22,7 +22,7 @@ vi.mock('../../src/config.js', () => ({
 }));
 
 // Mock the transport
-vi.mock('@modelcontextprotocol/sdk/server/stdio.js', () => ({
+vi.mock('@modelcontextprotocol/server/stdio', () => ({
   StdioServerTransport: vi.fn()
 }));
 
@@ -93,64 +93,37 @@ describe('MCP Server Integration', () => {
       capabilities: { resources: {}, tools: {} }
     });
 
-    const toolSpy = vi.spyOn(server, 'tool');
+    const toolSpy = vi.spyOn(server, 'registerTool');
     registerAllTools(server);
 
-    expect(toolSpy).toHaveBeenCalledTimes(9);
-    expect(toolSpy).toHaveBeenCalledWith(
-      'get-item-details',
-      expect.any(String),
-      expect.any(Object),
-      expect.any(Function)
-    );
-    expect(toolSpy).toHaveBeenCalledWith(
+    expect(toolSpy.mock.calls.map(([name]) => name).sort()).toEqual([
+      'get-agent-task-status',
       'get-deployments',
-      expect.any(String),
-      expect.any(Object),
-      expect.any(Function)
-    );
-    expect(toolSpy).toHaveBeenCalledWith(
-      'get-version',
-      expect.any(String),
-      expect.any(Object),
-      expect.any(Function)
-    );
-    expect(toolSpy).toHaveBeenCalledWith(
-      'get-top-items',
-      expect.any(String),
-      expect.any(Object),
-      expect.any(Function)
-    );
-    expect(toolSpy).toHaveBeenCalledWith(
-      'list-items',
-      expect.any(String),
-      expect.any(Object),
-      expect.any(Function)
-    );
-    expect(toolSpy).toHaveBeenCalledWith(
-      'update-item',
-      expect.any(String),
-      expect.any(Object),
-      expect.any(Function)
-    );
-    expect(toolSpy).toHaveBeenCalledWith(
+      'get-item-details',
+      'get-metrics',
       'get-replay',
-      expect.any(String),
-      expect.any(Object),
-      expect.any(Function)
-    );
-    expect(toolSpy).toHaveBeenCalledWith(
-      'list-projects',
-      expect.any(String),
-      expect.any(Object),
-      expect.any(Function)
-    );
-    expect(toolSpy).toHaveBeenCalledWith(
+      'get-top-items',
+      'get-version',
+      'list-agent-tasks',
+      'list-item-events',
+      'list-items',
       'list-occurrences',
-      expect.any(String),
-      expect.any(Object),
-      expect.any(Function)
-    );
+      'list-projects',
+      'post-item-comment',
+      'send-resolve-feedback',
+      'start-rca',
+      'start-resolve',
+      'update-item',
+    ]);
+    for (const [, config, handler] of toolSpy.mock.calls) {
+      expect(config).toEqual(
+        expect.objectContaining({
+          description: expect.any(String),
+          inputSchema: expect.any(Object),
+        })
+      );
+      expect(handler).toEqual(expect.any(Function));
+    }
   });
 
   it('should handle missing ROLLBAR_ACCESS_TOKEN on startup', () => {
@@ -233,7 +206,7 @@ describe('MCP Server Integration', () => {
 
     // Verify server has required MCP methods
     expect(typeof server.connect).toBe('function');
-    expect(typeof server.tool).toBe('function');
+    expect(typeof server.registerTool).toBe('function');
     // Server config is passed in constructor
     expect(config.name).toBeDefined();
     expect(config.version).toBeDefined();
@@ -498,13 +471,13 @@ describe('MCP Server Integration', () => {
       capabilities: { resources: {}, tools: {} }
     });
 
-    const toolSpy = vi.spyOn(server, 'tool');
+    const toolSpy = vi.spyOn(server, 'registerTool');
 
     // Register all tools concurrently
     const registrations = [
-      () => server.tool('tool1', 'desc1', {}, async () => ({ content: [] })),
-      () => server.tool('tool2', 'desc2', {}, async () => ({ content: [] })),
-      () => server.tool('tool3', 'desc3', {}, async () => ({ content: [] }))
+      () => server.registerTool('tool1', { description: 'desc1' }, async () => ({ content: [] })),
+      () => server.registerTool('tool2', { description: 'desc2' }, async () => ({ content: [] })),
+      () => server.registerTool('tool3', { description: 'desc3' }, async () => ({ content: [] }))
     ];
 
     registrations.forEach(reg => reg());
@@ -519,15 +492,15 @@ describe('MCP Server Integration', () => {
       capabilities: { resources: {}, tools: {} }
     });
 
-    const toolSpy = vi.spyOn(server, 'tool');
+    const toolSpy = vi.spyOn(server, 'registerTool');
 
-    server.tool('error-tool', 'Test error handling', {}, async (params) => {
+    server.registerTool('error-tool', { description: 'Test error handling' }, async () => {
       throw new Error('Tool execution failed');
     });
 
     // Get the registered handler
     const toolCall = toolSpy.mock.calls[0];
-    const errorHandler = toolCall[3];
+    const errorHandler = toolCall[2];
 
     await expect(errorHandler({})).rejects.toThrow('Tool execution failed');
   });

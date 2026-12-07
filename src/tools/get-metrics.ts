@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { resolveProjectScope } from "../config.js";
 import type {
   RollbarApiResponse,
@@ -225,7 +225,7 @@ export function registerGetMetricsTool(server: McpServer) {
     "get-metrics",
     {
       description: DESCRIPTION,
-      inputSchema: {
+      inputSchema: z.object({
         table: z
           .enum(METRICS_TABLES)
           .describe(
@@ -341,7 +341,7 @@ export function registerGetMetricsTool(server: McpServer) {
             "Rows to skip (default 0). Pass next_offset from a full page.",
           ),
         project: buildProjectsParam(),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({

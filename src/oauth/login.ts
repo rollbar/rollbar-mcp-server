@@ -1,13 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { exchangeAuthorization } from "@modelcontextprotocol/sdk/client/auth.js";
-import { OAuthError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
-import type {
-  OAuthMetadata,
-  OAuthTokens,
-} from "@modelcontextprotocol/sdk/shared/auth.js";
-import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
+import {
+  exchangeAuthorization,
+  OAuthError,
+  type FetchLike,
+  type OAuthMetadata,
+  type OAuthTokens,
+} from "@modelcontextprotocol/client";
 import type { BrowserOpener } from "./browser.js";
 import type { OAuthSettings } from "./settings.js";
 import type { StoredLogin } from "./token-store.js";
@@ -417,7 +417,7 @@ export async function loginWithBrowser(
   } catch (error) {
     if (error instanceof OAuthError) {
       throw new LoginError(
-        `Rollbar refused to issue tokens: ${error.errorCode}${error.message ? ` (${printable(error.message)})` : ""}.`,
+        `Rollbar refused to issue tokens: ${error.code}${error.message ? ` (${printable(error.message)})` : ""}.`,
       );
     }
     throw error;

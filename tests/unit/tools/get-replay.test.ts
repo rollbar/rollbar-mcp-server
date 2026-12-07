@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@modelcontextprotocol/server';
 import { mockSuccessfulReplayResponse, mockErrorResponse } from '../../fixtures/rollbar-responses.js';
 import { buildReplayResourceUri } from '../../../src/resources/index.js';
 
@@ -53,7 +53,7 @@ describe('get-replay tool', () => {
     ({ registerGetReplayTool } = await import('../../../src/tools/get-replay.js'));
 
     server = {
-      tool: vi.fn((name, description, schema, handler) => {
+      registerTool: vi.fn((name, config, handler) => {
         toolHandler = handler;
       })
     } as any;
@@ -68,10 +68,12 @@ describe('get-replay tool', () => {
   });
 
   it('should register the tool with correct parameters', () => {
-    expect(server.tool).toHaveBeenCalledWith(
+    expect(server.registerTool).toHaveBeenCalledWith(
       'get-replay',
-      'Get replay data for a specific session replay in Rollbar',
-      expect.any(Object),
+      expect.objectContaining({
+        description: 'Get replay data for a specific session replay in Rollbar',
+        inputSchema: expect.any(Object),
+      }),
       expect.any(Function)
     );
   });
@@ -194,7 +196,7 @@ describe('get-replay tool', () => {
   });
 
   it('should validate inputs via schema', () => {
-    const schema = (server.tool as any).mock.calls[0][2];
+    const schema = (server.registerTool as any).mock.calls[0][1].inputSchema.shape;
 
     expect(() => schema.environment.parse('production')).not.toThrow();
     expect(() => schema.environment.parse('')).toThrow();
@@ -275,7 +277,7 @@ describe('get-replay tool', () => {
     const { registerGetReplayTool: register } = await import('../../../src/tools/get-replay.js');
     let localToolHandler: any;
     const localServer = {
-      tool: vi.fn((_name, _description, _schema, handler) => {
+      registerTool: vi.fn((_name, _config, handler) => {
         localToolHandler = handler;
       }),
     } as any;
@@ -323,7 +325,7 @@ describe('get-replay tool', () => {
     const { registerGetReplayTool: register } = await import('../../../src/tools/get-replay.js');
     let localToolHandler: any;
     const localServer = {
-      tool: vi.fn((_name, _description, _schema, handler) => {
+      registerTool: vi.fn((_name, _config, handler) => {
         localToolHandler = handler;
       }),
     } as any;
@@ -370,7 +372,7 @@ describe('get-replay tool', () => {
     const { registerGetReplayTool: register } = await import('../../../src/tools/get-replay.js');
     let localToolHandler: any;
     const localServer = {
-      tool: vi.fn((_name, _description, _schema, handler) => {
+      registerTool: vi.fn((_name, _config, handler) => {
         localToolHandler = handler;
       }),
     } as any;
@@ -416,7 +418,7 @@ describe('get-replay tool', () => {
     const { registerGetReplayTool: register } = await import('../../../src/tools/get-replay.js');
     let localToolHandler: any;
     const localServer = {
-      tool: vi.fn((_name, _description, _schema, handler) => {
+      registerTool: vi.fn((_name, _config, handler) => {
         localToolHandler = handler;
       }),
     } as any;

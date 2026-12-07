@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer } from '@modelcontextprotocol/server';
 import { registerUpdateItemTool } from '../../../src/tools/update-item.js';
 import { mockErrorResponse } from '../../fixtures/rollbar-responses.js';
 
@@ -40,7 +40,7 @@ describe('update-item tool', () => {
     makeRollbarRequestMock = makeRollbarRequest as any;
 
     server = {
-      tool: vi.fn((name, description, schema, handler) => {
+      registerTool: vi.fn((name, config, handler) => {
         toolHandler = handler;
       })
     } as any;
@@ -53,19 +53,23 @@ describe('update-item tool', () => {
   });
 
   it('should register the tool with correct parameters', () => {
-    expect(server.tool).toHaveBeenCalledWith(
+    expect(server.registerTool).toHaveBeenCalledWith(
       'update-item',
-      'Update an item in Rollbar (status, level, title, assignment, etc.)',
       expect.objectContaining({
-        itemId: expect.any(Object),
-        status: expect.any(Object),
-        level: expect.any(Object),
-        title: expect.any(Object),
-        assignedUserId: expect.any(Object),
-        resolvedInVersion: expect.any(Object),
-        snoozed: expect.any(Object),
-        teamId: expect.any(Object),
-        project: expect.any(Object),
+        description: 'Update an item in Rollbar (status, level, title, assignment, etc.)',
+        inputSchema: expect.objectContaining({
+          shape: expect.objectContaining({
+            itemId: expect.any(Object),
+            status: expect.any(Object),
+            level: expect.any(Object),
+            title: expect.any(Object),
+            assignedUserId: expect.any(Object),
+            resolvedInVersion: expect.any(Object),
+            snoozed: expect.any(Object),
+            teamId: expect.any(Object),
+            project: expect.any(Object),
+          }),
+        }),
       }),
       expect.any(Function)
     );
@@ -232,8 +236,8 @@ describe('update-item tool', () => {
   });
 
   it('should validate status enum values with Zod schema', () => {
-    const schemaCall = (server.tool as any).mock.calls[0];
-    const schema = schemaCall[2];
+    const schemaCall = (server.registerTool as any).mock.calls[0];
+    const schema = schemaCall[1].inputSchema.shape;
 
     expect(() => schema.status.parse('active')).not.toThrow();
     expect(() => schema.status.parse('resolved')).not.toThrow();
@@ -244,8 +248,8 @@ describe('update-item tool', () => {
   });
 
   it('should validate level enum values with Zod schema', () => {
-    const schemaCall = (server.tool as any).mock.calls[0];
-    const schema = schemaCall[2];
+    const schemaCall = (server.registerTool as any).mock.calls[0];
+    const schema = schemaCall[1].inputSchema.shape;
 
     expect(() => schema.level.parse('debug')).not.toThrow();
     expect(() => schema.level.parse('info')).not.toThrow();
@@ -257,8 +261,8 @@ describe('update-item tool', () => {
   });
 
   it('should validate itemId as integer with Zod schema', () => {
-    const schemaCall = (server.tool as any).mock.calls[0];
-    const schema = schemaCall[2];
+    const schemaCall = (server.registerTool as any).mock.calls[0];
+    const schema = schemaCall[1].inputSchema.shape;
 
     expect(() => schema.itemId.parse(123)).not.toThrow();
     expect(() => schema.itemId.parse(0)).not.toThrow();

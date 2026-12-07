@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { startAgentTask } from "../utils/agent-tasks.js";
 
 export function registerStartResolveTool(server: McpServer) {
@@ -8,7 +8,7 @@ export function registerStartResolveTool(server: McpServer) {
     {
       description:
         "Start asynchronous Resolve work from a suitable completed RCA run in the same Rollbar account. Requires a configured user-scoped account token with write scope and collab permission on the RCA projects. Consumes credits and returns a new task_session_id. Do not automatically retry an uncertain result: this operation is not idempotent.",
-      inputSchema: {
+      inputSchema: z.object({
         rca_task_session_id: z
           .string()
           .refine(
@@ -27,7 +27,7 @@ export function registerStartResolveTool(server: McpServer) {
           .describe(
             "Optional instruction text, up to 4,000 characters. Extends the normal Resolve work and is sent unchanged.",
           ),
-      },
+      }),
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,

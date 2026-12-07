@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { resolveAuthContext } from "../config.js";
 import { makeRollbarRequest } from "../utils/api.js";
 import { buildProjectParam } from "../utils/project-params.js";
@@ -7,15 +7,17 @@ import { injectProjectIdQueryParam } from "../utils/params.js";
 import { RollbarApiResponse, RollbarTopItemResponse } from "../types/index.js";
 
 export function registerGetTopItemsTool(server: McpServer) {
-  server.tool(
+  server.registerTool(
     "get-top-items",
-    "Get list of top items in the Rollbar project",
     {
-      environment: z.coerce
-        .string()
-        .default("production")
-        .describe("Environment name (default: production)"),
-      project: buildProjectParam(),
+      description: "Get list of top items in the Rollbar project",
+      inputSchema: z.object({
+        environment: z.coerce
+          .string()
+          .default("production")
+          .describe("Environment name (default: production)"),
+        project: buildProjectParam(),
+      }),
     },
     async ({ environment, project }) => {
       const auth = await resolveAuthContext(project);

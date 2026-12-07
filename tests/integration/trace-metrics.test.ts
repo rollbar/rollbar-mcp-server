@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { McpServer } from "@modelcontextprotocol/server";
 
 // get-metrics takes the same request for both tables. The occurrences tests
 // cover the request, paging, project selection and error handling in depth.
@@ -88,12 +86,10 @@ describe("get-metrics on the traces table over MCP", () => {
   }
 
   async function call(args: Record<string, unknown>) {
-    const result = CallToolResultSchema.parse(
-      await client.callTool({
-        name: "get-metrics",
-        arguments: { table: "traces", ...args },
-      }),
-    );
+    const result = await client.callTool({
+      name: "get-metrics",
+      arguments: { table: "traces", ...args },
+    });
     const text = result.content.find((entry) => entry.type === "text")?.text;
     expect(typeof text).toBe("string");
     return { isError: result.isError, text: text as string };

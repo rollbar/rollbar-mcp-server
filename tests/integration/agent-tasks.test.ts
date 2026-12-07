@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { McpServer } from "@modelcontextprotocol/server";
 
 // Keep MCP validation, configuration, handlers and HTTP handling real.
 // Replace only configuration files and the external Rollbar HTTP boundary.
@@ -84,9 +82,7 @@ describe("agent task starts over MCP", () => {
   }
 
   async function call(name: string, args: Record<string, unknown>) {
-    const result = CallToolResultSchema.parse(
-      await client.callTool({ name, arguments: args }),
-    );
+    const result = await client.callTool({ name, arguments: args });
     const text = result.content.find((entry) => entry.type === "text")?.text;
     expect(typeof text).toBe("string");
     return { isError: result.isError, text: text as string };

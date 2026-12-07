@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { resolveAuthContext } from "../config.js";
 import { makeRollbarRequest } from "../utils/api.js";
 import { buildProjectParam } from "../utils/project-params.js";
@@ -12,20 +12,22 @@ import {
 import { truncateOccurrence } from "../utils/truncation.js";
 
 export function registerGetItemDetailsTool(server: McpServer) {
-  server.tool(
+  server.registerTool(
     "get-item-details",
-    "Get item details for a Rollbar item",
     {
-      counter: z.number().int().describe("Rollbar item counter"),
-      max_tokens: z
-        .number()
-        .int()
-        .optional()
-        .default(20000)
-        .describe(
-          "Maximum tokens for occurrence data in response (default: 20000). Occurrence response will be truncated if it exceeds this limit.",
-        ),
-      project: buildProjectParam(),
+      description: "Get item details for a Rollbar item",
+      inputSchema: z.object({
+        counter: z.number().int().describe("Rollbar item counter"),
+        max_tokens: z
+          .number()
+          .int()
+          .optional()
+          .default(20000)
+          .describe(
+            "Maximum tokens for occurrence data in response (default: 20000). Occurrence response will be truncated if it exceeds this limit.",
+          ),
+        project: buildProjectParam(),
+      }),
     },
     async ({ counter, max_tokens, project }) => {
       const auth = await resolveAuthContext(project);

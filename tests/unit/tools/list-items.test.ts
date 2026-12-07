@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer } from '@modelcontextprotocol/server';
 import { registerListItemsTool } from '../../../src/tools/list-items.js';
 import { mockSuccessfulListItemsResponse, mockErrorResponse } from '../../fixtures/rollbar-responses.js';
 
@@ -40,7 +40,7 @@ describe('list-items tool', () => {
     makeRollbarRequestMock = makeRollbarRequest as any;
 
     server = {
-      tool: vi.fn((name, description, schema, handler) => {
+      registerTool: vi.fn((name, config, handler) => {
         toolHandler = handler;
       })
     } as any;
@@ -53,16 +53,20 @@ describe('list-items tool', () => {
   });
 
   it('should register the tool with correct parameters', () => {
-    expect(server.tool).toHaveBeenCalledWith(
+    expect(server.registerTool).toHaveBeenCalledWith(
       'list-items',
-      'List all items in the Rollbar project with optional search and filtering',
       expect.objectContaining({
-        status: expect.any(Object),
-        level: expect.any(Object),
-        environment: expect.any(Object),
-        page: expect.any(Object),
-        query: expect.any(Object),
-        project: expect.any(Object),
+        description: 'List all items in the Rollbar project with optional search and filtering',
+        inputSchema: expect.objectContaining({
+          shape: expect.objectContaining({
+            status: expect.any(Object),
+            level: expect.any(Object),
+            environment: expect.any(Object),
+            page: expect.any(Object),
+            query: expect.any(Object),
+            project: expect.any(Object),
+          }),
+        }),
       }),
       expect.any(Function)
     );
@@ -170,8 +174,8 @@ describe('list-items tool', () => {
   });
 
   it('should validate parameter schemas with Zod', () => {
-    const schemaCall = (server.tool as any).mock.calls[0];
-    const schema = schemaCall[2];
+    const schemaCall = (server.registerTool as any).mock.calls[0];
+    const schema = schemaCall[1].inputSchema.shape;
 
     // Test status parameter
     expect(schema.status.parse(undefined)).toBe('active'); // default

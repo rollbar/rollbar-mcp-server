@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer } from '@modelcontextprotocol/server';
 import { registerListProjectsTool } from '../../../src/tools/list-projects.js';
 
 vi.mock('../../../src/utils/projects-cache.js', () => ({
@@ -26,7 +26,7 @@ describe('list-projects tool', () => {
     (getAccountModeInfo as any).mockResolvedValue({ active: false });
 
     server = {
-      tool: vi.fn((_name, _description, _schema, handler) => {
+      registerTool: vi.fn((_name, _config, handler) => {
         toolHandler = handler as typeof toolHandler;
       }),
     } as any;
@@ -38,10 +38,14 @@ describe('list-projects tool', () => {
   });
 
   it('should register the tool with name list-projects', () => {
-    expect(server.tool).toHaveBeenCalledWith(
+    expect(server.registerTool).toHaveBeenCalledWith(
       'list-projects',
-      'List configured Rollbar projects available to this MCP server',
-      {},
+      expect.objectContaining({
+        description: 'List configured Rollbar projects available to this MCP server',
+        inputSchema: expect.objectContaining({
+          shape: {},
+        }),
+      }),
       expect.any(Function)
     );
   });

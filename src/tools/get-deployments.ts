@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { resolveAuthContext } from "../config.js";
 import { makeRollbarRequest } from "../utils/api.js";
 import { buildProjectParam } from "../utils/project-params.js";
@@ -7,15 +7,17 @@ import { injectProjectIdQueryParam } from "../utils/params.js";
 import { RollbarApiResponse, RollbarDeployResponse } from "../types/index.js";
 
 export function registerGetDeploymentsTool(server: McpServer) {
-  server.tool(
+  server.registerTool(
     "get-deployments",
-    "Get deployments data from Rollbar",
     {
-      limit: z
-        .number()
-        .int()
-        .describe("Number of Rollbar deployments to retrieve"),
-      project: buildProjectParam(),
+      description: "Get deployments data from Rollbar",
+      inputSchema: z.object({
+        limit: z
+          .number()
+          .int()
+          .describe("Number of Rollbar deployments to retrieve"),
+        project: buildProjectParam(),
+      }),
     },
     async ({ limit, project }) => {
       const auth = await resolveAuthContext(project);
