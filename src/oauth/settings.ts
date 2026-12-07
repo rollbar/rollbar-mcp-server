@@ -3,6 +3,8 @@
 // for a signed-in user, which a CLI request never is, so the endpoints are
 // built from the issuer instead of discovered.
 
+import { assertSecureTokenEndpoint } from "@modelcontextprotocol/client";
+
 export const OAUTH_CLIENT_ID = "rollbar-mcp";
 
 // offline_access is what gets a refresh token on an OpenID Connect request.
@@ -62,13 +64,24 @@ export function getOAuthSettings(
     "ROLLBAR_OAUTH_RESOURCE",
     DEFAULT_RESOURCE,
   );
+  const tokenEndpoint = `${issuer}/oauth2/token`;
+  // The SDK won't send a token request without TLS, except to a loopback
+  // host. Refuse such an issuer now, not after the user has consented in the
+  // browser.
+  try {
+    assertSecureTokenEndpoint(new URL(tokenEndpoint));
+  } catch {
+    throw new Error(
+      `ROLLBAR_OAUTH_ISSUER must use https unless it's on localhost, got "${issuer}".`,
+    );
+  }
   return {
     issuer,
     resource,
     clientId: OAUTH_CLIENT_ID,
     scope: OAUTH_SCOPE,
     authorizationEndpoint: `${issuer}/oauth2/authorize`,
-    tokenEndpoint: `${issuer}/oauth2/token`,
+    tokenEndpoint,
     revocationEndpoint: `${issuer}/oauth2/revoke`,
   };
 }
