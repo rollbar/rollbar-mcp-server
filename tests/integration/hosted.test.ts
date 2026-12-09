@@ -387,8 +387,15 @@ describe.each(eras)(
         outcome: "error",
         durationMs: expect.any(Number),
         error: expect.stringContaining("Rollbar API error: Nope (HTTP 403"),
-        authInfo: caller,
+        // Everything but the token, so the event can be logged as it is.
+        authInfo: {
+          clientId: caller.clientId,
+          scopes: caller.scopes,
+          resourceMetadataUrl: caller.resourceMetadataUrl,
+          extra: caller.extra,
+        },
       });
+      expect(onToolCall.mock.calls[0][0].authInfo).not.toHaveProperty("token");
     });
   },
 );

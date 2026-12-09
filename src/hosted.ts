@@ -42,6 +42,9 @@ export type HostedFetch = (
   request: Request | undefined,
 ) => Promise<Response>;
 
+/** The `authInfo` onToolCall gets: all of it but the token. */
+export type ToolCallAuthInfo = Omit<AuthInfo, "token">;
+
 export interface HostedOptions {
   /** The API the tools call, e.g. `http://127.0.0.1:3000/api/1`. */
   apiBase: string;
@@ -51,8 +54,11 @@ export interface HostedOptions {
    * Defaults to the global fetch.
    */
   fetch?: HostedFetch;
-  /** Called after each tool call, with the caller's `authInfo`. */
-  onToolCall?: (event: ToolCallEvent & { authInfo?: AuthInfo }) => void;
+  /**
+   * Called after each tool call, with the caller's `authInfo` minus its
+   * token, so the event can be logged as it is.
+   */
+  onToolCall?: (event: ToolCallEvent & { authInfo?: ToolCallAuthInfo }) => void;
   /** Errors outside a request's answer, and refused requests. Reporting only. */
   onerror?: (error: Error) => void;
 }
@@ -86,6 +92,14 @@ export function callerFromAuthInfo(
     tokenType: tokenType as AuthTokenType,
     scopes: authInfo.scopes,
   };
+}
+
+// The fields are named, rather than copied minus the token, so nothing the
+// SDK adds later reaches a log unseen.
+function withoutToken(authInfo: AuthInfo): ToolCallAuthInfo {
+  const { clientId, scopes, expiresAt, resource, resourceMetadataUrl, extra } =
+    authInfo;
+  return { clientId, scopes, expiresAt, resource, resourceMetadataUrl, extra };
 }
 
 function authFor(
@@ -149,7 +163,13 @@ export function createHostedServer(
     hosted: true,
     scopes: caller.scopes,
     scopeChallenges: caller.tokenType === "oauth",
-    onToolCall: onToolCall && ((event) => onToolCall({ ...event, authInfo })),
+    onToolCall:
+      onToolCall &&
+      ((event) =>
+        onToolCall({
+          ...event,
+          authInfo: authInfo && withoutToken(authInfo),
+        })),
   });
 }
 
