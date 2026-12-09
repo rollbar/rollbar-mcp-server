@@ -80,9 +80,11 @@ describe("replay resource access with real authentication", () => {
       await import("../../src/tools/get-replay.js");
     const { registerAllResources } =
       await import("../../src/resources/index.js");
+    const { loadLocalAuth } = await import("../helpers/local-auth.js");
+    const { auth } = await loadLocalAuth();
     server = new McpServer({ name: "rollbar-test", version: "1.0.0" });
-    registerGetReplayTool(server);
-    registerAllResources(server);
+    registerGetReplayTool(server, auth);
+    registerAllResources(server, auth);
     client = new Client({ name: "replay-test", version: "1.0.0" });
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair();

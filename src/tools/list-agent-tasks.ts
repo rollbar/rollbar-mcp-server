@@ -1,8 +1,12 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import type { RollbarAuth } from "../auth.js";
 import { listAgentTasksParamsSchema } from "../utils/agent-task-params.js";
 import { listAgentTasks } from "../utils/agent-tasks.js";
 
-export function registerListAgentTasksTool(server: McpServer) {
+export function registerListAgentTasksTool(
+  server: McpServer,
+  rollbarAuth: RollbarAuth,
+) {
   server.registerTool(
     "list-agent-tasks",
     {
@@ -16,7 +20,7 @@ export function registerListAgentTasksTool(server: McpServer) {
       },
     },
     async (params) => {
-      const result = await listAgentTasks(params);
+      const result = await listAgentTasks(rollbarAuth, params);
       return { content: [{ type: "text", text: JSON.stringify(result) }] };
     },
   );

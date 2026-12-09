@@ -1,4 +1,6 @@
+import type { ApiAccess } from "../auth.js";
 import { RollbarApiResponse } from "../types/index.js";
+import { authHeaders } from "./api.js";
 
 export interface RollbarProject {
   id: number;
@@ -18,17 +20,14 @@ interface CacheEntry {
 // we never refetch on our own initiative, only on an explicit lookup miss.
 const cache = new Map<string, CacheEntry>();
 
-function cacheKey(token: string, apiBase: string): string {
-  return `${apiBase}::${token}`;
+function cacheKey(access: ApiAccess): string {
+  return `${access.apiBase}::${access.token}`;
 }
 
-async function fetchProjects(
-  token: string,
-  apiBase: string,
-): Promise<RollbarProject[]> {
-  const response = await fetch(`${apiBase}/projects`, {
+async function fetchProjects(access: ApiAccess): Promise<RollbarProject[]> {
+  const response = await fetch(`${access.apiBase}/projects`, {
     headers: {
-      "X-Rollbar-Access-Token": token,
+      ...authHeaders(access),
       Accept: "application/json",
     },
   });
@@ -52,15 +51,14 @@ async function fetchProjects(
 }
 
 async function getOrFetch(
-  token: string,
-  apiBase: string,
+  access: ApiAccess,
   forceRefresh: boolean,
 ): Promise<RollbarProject[]> {
-  const key = cacheKey(token, apiBase);
+  const key = cacheKey(access);
   let entry = cache.get(key);
 
   if (forceRefresh || !entry) {
-    const fetchPromise = fetchProjects(token, apiBase);
+    const fetchPromise = fetchProjects(access);
     const previousProjects = entry?.projects ?? [];
     entry = { projects: previousProjects, fetchPromise };
     cache.set(key, entry);
@@ -92,10 +90,9 @@ async function getOrFetch(
  * resolveProjectId on a lookup miss) forces a refetch.
  */
 export async function getProjects(
-  token: string,
-  apiBase: string,
+  access: ApiAccess,
 ): Promise<RollbarProject[]> {
-  return getOrFetch(token, apiBase, false);
+  return getOrFetch(access, false);
 }
 
 function matchProject(
@@ -123,11 +120,10 @@ function matchProject(
  * project, that project is auto-selected as the default.
  */
 export async function resolveProjectId(
-  token: string,
-  apiBase: string,
+  access: ApiAccess,
   project: string | undefined,
 ): Promise<number> {
-  let projects = await getProjects(token, apiBase);
+  let projects = await getProjects(access);
 
   if (project === undefined) {
     if (projects.length === 1) {
@@ -136,7 +132,7 @@ export async function resolveProjectId(
     if (projects.length === 0) {
       // Give the refresh-once behavior a chance in case the cache was
       // populated before any projects existed on the account.
-      projects = await getOrFetch(token, apiBase, true);
+      projects = await getOrFetch(access, true);
       if (projects.length === 1) {
         return projects[0].id;
       }
@@ -154,7 +150,7 @@ export async function resolveProjectId(
   }
 
   // Lookup miss: refresh once in case a new project was added, then retry.
-  const refreshed = await getOrFetch(token, apiBase, true);
+  const refreshed = await getOrFetch(access, true);
   const retryMatch = matchProject(refreshed, project);
   if (retryMatch) {
     return retryMatch.id;

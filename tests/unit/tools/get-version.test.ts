@@ -1,15 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { McpServer } from '@modelcontextprotocol/server';
 import { registerGetVersionTool } from '../../../src/tools/get-version.js';
+import type { RollbarAuth } from '../../../src/auth.js';
 import { mockSuccessfulVersionResponse, mockErrorResponse } from '../../fixtures/rollbar-responses.js';
 
 vi.mock('../../../src/utils/api.js', () => ({
   makeRollbarRequest: vi.fn()
 }));
 
-vi.mock('../../../src/config.js', () => ({
-  HAS_ACCOUNT_TOKEN: false,
-  PROJECTS: [
+const rollbarAuth = {
+  hasAccountToken: false,
+  projects: [
     {
       name: 'default',
       token: 'test-token',
@@ -26,8 +27,7 @@ vi.mock('../../../src/config.js', () => ({
     tokenType: 'project',
     apiBase: 'https://api.rollbar.com/api/1',
   })),
-  getUserAgent: (toolName: string) => `rollbar-mcp-server/test (tool: ${toolName})`,
-}));
+} as unknown as RollbarAuth;
 
 describe('get-version tool', () => {
   let server: McpServer;
@@ -45,7 +45,7 @@ describe('get-version tool', () => {
       })
     } as any;
     
-    registerGetVersionTool(server);
+    registerGetVersionTool(server, rollbarAuth);
   });
 
   afterEach(() => {
@@ -77,7 +77,7 @@ describe('get-version tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/versions/v1.2.3?environment=staging',
       'get-version',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
     expect(result.content[0].type).toBe('text');
     const parsed = JSON.parse(result.content[0].text);
@@ -93,7 +93,7 @@ describe('get-version tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/versions/abc123?environment=production',
       'get-version',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
   });
 
@@ -170,7 +170,7 @@ describe('get-version tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/versions/git-sha-abc123?environment=development',
       'get-version',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
   });
 
@@ -186,13 +186,12 @@ describe('get-version tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/versions/v1?environment=production',
       'get-version',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
   });
 
   it('should inject project_id as a query param in account mode', async () => {
-    const { resolveAuthContext } = await import('../../../src/config.js');
-    (resolveAuthContext as any).mockResolvedValueOnce({
+    vi.mocked(rollbarAuth.resolveAuthContext).mockResolvedValueOnce({
       token: 'acct-token',
       tokenType: 'account',
       projectId: 21,
@@ -205,7 +204,7 @@ describe('get-version tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/versions/v1?environment=production&project_id=21',
       'get-version',
-      'acct-token'
+      expect.objectContaining({ token: 'acct-token' })
     );
   });
 });

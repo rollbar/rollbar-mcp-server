@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/server";
+import type { RollbarAuth } from "../auth.js";
 import { registerGetItemDetailsTool } from "./get-item-details.js";
 import { registerGetDeploymentsTool } from "./get-deployments.js";
 import { registerGetVersionTool } from "./get-version.js";
@@ -17,22 +18,22 @@ import { registerGetAgentTaskStatusTool } from "./get-agent-task-status.js";
 import { registerListAgentTasksTool } from "./list-agent-tasks.js";
 import { registerSendResolveFeedbackTool } from "./send-resolve-feedback.js";
 
-export function registerAllTools(server: McpServer) {
-  registerGetItemDetailsTool(server);
-  registerGetDeploymentsTool(server);
-  registerGetVersionTool(server);
-  registerGetTopItemsTool(server);
-  registerListItemsTool(server);
-  registerUpdateItemTool(server);
-  registerGetReplayTool(server);
-  registerListProjectsTool(server);
-  registerListOccurrencesTool(server);
-  registerListItemEventsTool(server);
-  registerPostItemCommentTool(server);
-  registerGetMetricsTool(server);
-  registerStartRcaTool(server);
-  registerStartResolveTool(server);
-  registerGetAgentTaskStatusTool(server);
-  registerListAgentTasksTool(server);
-  registerSendResolveFeedbackTool(server);
+export function registerAllTools(server: McpServer, rollbarAuth: RollbarAuth) {
+  registerGetItemDetailsTool(server, rollbarAuth);
+  registerGetDeploymentsTool(server, rollbarAuth);
+  registerGetVersionTool(server, rollbarAuth);
+  registerGetTopItemsTool(server, rollbarAuth);
+  registerListItemsTool(server, rollbarAuth);
+  registerUpdateItemTool(server, rollbarAuth);
+  registerGetReplayTool(server, rollbarAuth);
+  registerListProjectsTool(server, rollbarAuth);
+  registerListOccurrencesTool(server, rollbarAuth);
+  registerListItemEventsTool(server, rollbarAuth);
+  registerPostItemCommentTool(server, rollbarAuth);
+  registerGetMetricsTool(server, rollbarAuth);
+  registerStartRcaTool(server, rollbarAuth);
+  registerStartResolveTool(server, rollbarAuth);
+  registerGetAgentTaskStatusTool(server, rollbarAuth);
+  registerListAgentTasksTool(server, rollbarAuth);
+  registerSendResolveFeedbackTool(server, rollbarAuth);
 }

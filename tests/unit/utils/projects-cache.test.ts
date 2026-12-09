@@ -8,6 +8,7 @@ describe("projects-cache", () => {
 
   const token = "acct-token";
   const apiBase = "https://api.rollbar.com/api/1";
+  const access = { token, tokenType: "account" as const, apiBase };
 
   function jsonResponse(body: unknown, ok = true, status = 200) {
     return {
@@ -45,7 +46,7 @@ describe("projects-cache", () => {
       jsonResponse({ err: 0, result: allProjects }),
     );
 
-    const projects = await getProjects(token, apiBase);
+    const projects = await getProjects(access);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(
@@ -63,9 +64,9 @@ describe("projects-cache", () => {
       jsonResponse({ err: 0, result: allProjects }),
     );
 
-    await getProjects(token, apiBase);
-    await getProjects(token, apiBase);
-    await getProjects(token, apiBase);
+    await getProjects(access);
+    await getProjects(access);
+    await getProjects(access);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -75,7 +76,7 @@ describe("projects-cache", () => {
       jsonResponse({ err: 0, result: allProjects }),
     );
 
-    const id = await resolveProjectId(token, apiBase, "backend");
+    const id = await resolveProjectId(access, "backend");
     expect(id).toBe(1);
   });
 
@@ -84,7 +85,7 @@ describe("projects-cache", () => {
       jsonResponse({ err: 0, result: allProjects }),
     );
 
-    const id = await resolveProjectId(token, apiBase, "2");
+    const id = await resolveProjectId(access, "2");
     expect(id).toBe(2);
   });
 
@@ -102,10 +103,10 @@ describe("projects-cache", () => {
       );
 
     // Prime the cache with the original list first.
-    await getProjects(token, apiBase);
+    await getProjects(access);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    const id = await resolveProjectId(token, apiBase, "NewProject");
+    const id = await resolveProjectId(access, "NewProject");
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(id).toBe(4);
@@ -116,7 +117,7 @@ describe("projects-cache", () => {
 
     let thrown: Error | undefined;
     try {
-      await resolveProjectId(token, apiBase, "DoesNotExist");
+      await resolveProjectId(access, "DoesNotExist");
     } catch (error) {
       thrown = error as Error;
     }
@@ -136,7 +137,7 @@ describe("projects-cache", () => {
       }),
     );
 
-    const id = await resolveProjectId(token, apiBase, undefined);
+    const id = await resolveProjectId(access, undefined);
     expect(id).toBe(7);
   });
 
@@ -145,7 +146,7 @@ describe("projects-cache", () => {
       jsonResponse({ err: 0, result: allProjects }),
     );
 
-    await expect(resolveProjectId(token, apiBase, undefined)).rejects.toThrow(
+    await expect(resolveProjectId(access, undefined)).rejects.toThrow(
       /Multiple projects available/,
     );
   });
@@ -156,7 +157,7 @@ describe("projects-cache", () => {
     );
 
     await expect(
-      resolveProjectId(token, apiBase, "Old-Disabled"),
+      resolveProjectId(access, "Old-Disabled"),
     ).rejects.toThrow();
   });
 
@@ -165,7 +166,7 @@ describe("projects-cache", () => {
       jsonResponse({}, false, 403),
     );
 
-    await expect(getProjects(token, apiBase)).rejects.toThrow(
+    await expect(getProjects(access)).rejects.toThrow(
       /Failed to fetch Rollbar projects/,
     );
   });
@@ -175,7 +176,7 @@ describe("projects-cache", () => {
       jsonResponse({ err: 1, message: "boom" }),
     );
 
-    await expect(getProjects(token, apiBase)).rejects.toThrow(/boom/);
+    await expect(getProjects(access)).rejects.toThrow(/boom/);
   });
 
   it("retries against the API instead of replaying a stale rejection after a failed fetch", async () => {
@@ -183,7 +184,7 @@ describe("projects-cache", () => {
       .mockRejectedValueOnce(new Error("network error"))
       .mockResolvedValueOnce(jsonResponse({ err: 0, result: allProjects }));
 
-    await expect(getProjects(token, apiBase)).rejects.toThrow(
+    await expect(getProjects(access)).rejects.toThrow(
       /network error/,
     );
 
@@ -193,7 +194,7 @@ describe("projects-cache", () => {
     // hitting the API again -- account-token mode would stay broken until
     // process restart even though the underlying issue (e.g. a transient
     // network blip) had already cleared up.
-    const id = await resolveProjectId(token, apiBase, "Backend");
+    const id = await resolveProjectId(access, "Backend");
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(id).toBe(1);
@@ -209,7 +210,7 @@ describe("projects-cache", () => {
         }),
       );
 
-    const id = await resolveProjectId(token, apiBase, undefined);
+    const id = await resolveProjectId(access, undefined);
 
     expect(id).toBe(3);
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -218,7 +219,7 @@ describe("projects-cache", () => {
   it("throws 'no enabled projects' when still empty after the refresh", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ err: 0, result: [] }));
 
-    await expect(resolveProjectId(token, apiBase, undefined)).rejects.toThrow(
+    await expect(resolveProjectId(access, undefined)).rejects.toThrow(
       /No enabled Rollbar projects found/,
     );
   });

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
 // `login`, `logout` and `status` run as terminal commands; anything else
-// starts the MCP server. The server is imported only when it's needed: its
-// config module exits when no token is configured, which is exactly when
-// someone runs `login`.
+// starts the MCP server. The server is imported only when it's needed: it
+// exits when no token is configured, which is exactly when someone runs
+// `login`.
 
 import "./load-env.js";
 import "./utils/proxy.js";

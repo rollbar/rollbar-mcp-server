@@ -1,9 +1,12 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { PROJECTS, getAccountModeInfo } from "../config.js";
+import type { RollbarAuth } from "../auth.js";
 import { getProjects } from "../utils/projects-cache.js";
 
-export function registerListProjectsTool(server: McpServer) {
+export function registerListProjectsTool(
+  server: McpServer,
+  rollbarAuth: RollbarAuth,
+) {
   server.registerTool(
     "list-projects",
     {
@@ -12,13 +15,10 @@ export function registerListProjectsTool(server: McpServer) {
       inputSchema: z.object({}),
     },
     async () => {
-      const accountMode = await getAccountModeInfo();
+      const accountMode = await rollbarAuth.getAccountModeInfo();
 
-      if (accountMode.active && accountMode.token && accountMode.apiBase) {
-        const projects = await getProjects(
-          accountMode.token,
-          accountMode.apiBase,
-        );
+      if (accountMode.active && accountMode.access) {
+        const projects = await getProjects(accountMode.access);
         const result = projects.map((p) => ({
           id: p.id,
           name: p.name,
@@ -29,7 +29,7 @@ export function registerListProjectsTool(server: McpServer) {
         };
       }
 
-      const projects = PROJECTS.map((p) => ({
+      const projects = rollbarAuth.projects.map((p) => ({
         name: p.name,
         apiBase: p.apiBase,
       }));

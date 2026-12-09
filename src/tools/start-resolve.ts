@@ -1,8 +1,12 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
+import type { RollbarAuth } from "../auth.js";
 import { startAgentTask } from "../utils/agent-tasks.js";
 
-export function registerStartResolveTool(server: McpServer) {
+export function registerStartResolveTool(
+  server: McpServer,
+  rollbarAuth: RollbarAuth,
+) {
   server.registerTool(
     "start-resolve",
     {
@@ -35,7 +39,7 @@ export function registerStartResolveTool(server: McpServer) {
       },
     },
     async ({ rca_task_session_id, initial_instructions }) => {
-      const result = await startAgentTask({
+      const result = await startAgentTask(rollbarAuth, {
         kind: "resolve",
         body: { rca_task_session_id, initial_instructions },
       });

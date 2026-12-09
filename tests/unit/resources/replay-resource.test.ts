@@ -2,14 +2,15 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ResourceTemplate } from '@modelcontextprotocol/server';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { mockSuccessfulReplayResponse } from '../../fixtures/rollbar-responses.js';
+import type { RollbarAuth } from '../../../src/auth.js';
 
 vi.mock('../../../src/utils/api.js', () => ({
   makeRollbarRequest: vi.fn()
 }));
 
-vi.mock('../../../src/config.js', () => ({
-  HAS_ACCOUNT_TOKEN: false,
-  PROJECTS: [
+const rollbarAuth = {
+  hasAccountToken: false,
+  projects: [
     {
       name: 'default',
       token: 'test-token',
@@ -27,7 +28,7 @@ vi.mock('../../../src/config.js', () => ({
     apiBase: 'https://api.rollbar.com/api/1',
   })),
   getAccountModeInfo: vi.fn(async () => ({ active: false })),
-}));
+} as unknown as RollbarAuth;
 
 let makeRollbarRequestMock: any;
 let replayModule: Awaited<
@@ -56,8 +57,8 @@ describe('replay resource registration', () => {
   });
 
   it('should register resource template only once per server', () => {
-    replayModule.registerReplayResource(server);
-    replayModule.registerReplayResource(server);
+    replayModule.registerReplayResource(server, rollbarAuth);
+    replayModule.registerReplayResource(server, rollbarAuth);
 
     expect(resourceSpy).toHaveBeenCalledTimes(1);
     expect(resourceSpy.mock.calls[0][1]).toBeInstanceOf(ResourceTemplate);
@@ -102,7 +103,7 @@ describe('read replay resource handler', () => {
     );
 
     server = { registerResource: resourceSpy } as any;
-    replayModule.registerReplayResource(server);
+    replayModule.registerReplayResource(server, rollbarAuth);
 
     replayUri = replayModule.buildReplayResourceUri(
       environment,
@@ -156,25 +157,25 @@ describe('read replay resource handler', () => {
     ).rejects.toThrow('Invalid replay resource URI');
   });
 
-  it('throws when PROJECTS.length > 1 with message to use get-replay tool', async () => {
+  it('throws when projects.length > 1 with message to use get-replay tool', async () => {
     vi.resetModules();
-    vi.doMock('../../../src/config.js', () => ({
-      HAS_ACCOUNT_TOKEN: false,
-      PROJECTS: [
+    const localRollbarAuth = {
+      hasAccountToken: false,
+      projects: [
         { name: 'backend', token: 't1', apiBase: 'https://api.rollbar.com/api/1' },
         { name: 'frontend', token: 't2', apiBase: 'https://api.rollbar.com/api/1' },
       ],
       resolveProject: vi.fn(),
       resolveAuthContext: vi.fn(),
       getAccountModeInfo: vi.fn(async () => ({ active: false })),
-    }));
+    } as unknown as RollbarAuth;
     const replayMod = await import('../../../src/resources/replay-resource.js');
     let multiProjectReadCallback: typeof readCallback;
     const resourceSpy2 = vi.fn((_n: string, _t: unknown, _m: unknown, handler: unknown) => {
       multiProjectReadCallback = handler as typeof readCallback;
     });
     const server2 = { registerResource: resourceSpy2 } as any;
-    replayMod.registerReplayResource(server2);
+    replayMod.registerReplayResource(server2, localRollbarAuth);
 
     const uri = new URL(replayUri);
     await expect(
@@ -192,14 +193,14 @@ describe('read replay resource handler', () => {
     // Hybrid config: an account token that alone resolves to a single
     // enabled project, plus two explicit project-token entries. Before the
     // fix, the guard only counted accountMode.enabledProjectCount (1) and
-    // ignored PROJECTS entirely, so `1 > 1` was false and this incorrectly
+    // ignored projects entirely, so `1 > 1` was false and this incorrectly
     // fell through to resolveAuthContext(undefined) -- which, per its own
     // precedence rules, has no way to know which of the 3 addressable
-    // projects the request meant. The guard must count PROJECTS.length
+    // projects the request meant. The guard must count projects.length
     // toward the total so this case is rejected up front instead.
-    vi.doMock('../../../src/config.js', () => ({
-      HAS_ACCOUNT_TOKEN: true,
-      PROJECTS: [
+    const localRollbarAuth = {
+      hasAccountToken: true,
+      projects: [
         { name: 'backend', token: 't1', apiBase: 'https://api.rollbar.com/api/1' },
         { name: 'frontend', token: 't2', apiBase: 'https://api.rollbar.com/api/1' },
       ],
@@ -207,11 +208,14 @@ describe('read replay resource handler', () => {
       resolveAuthContext: vi.fn(),
       getAccountModeInfo: vi.fn(async () => ({
         active: true,
-        token: 'acct-token',
-        apiBase: 'https://api.rollbar.com/api/1',
+        access: {
+          token: 'acct-token',
+          tokenType: 'account',
+          apiBase: 'https://api.rollbar.com/api/1',
+        },
         enabledProjectCount: 1,
       })),
-    }));
+    } as unknown as RollbarAuth;
 
     const replayMod = await import('../../../src/resources/replay-resource.js');
     let hybridReadCallback: typeof readCallback;
@@ -219,7 +223,7 @@ describe('read replay resource handler', () => {
       hybridReadCallback = handler as typeof readCallback;
     });
     const server3 = { registerResource: resourceSpy3 } as any;
-    replayMod.registerReplayResource(server3);
+    replayMod.registerReplayResource(server3, localRollbarAuth);
 
     const uri = new URL(replayUri);
     await expect(
@@ -231,9 +235,9 @@ describe('read replay resource handler', () => {
 
   it('allows direct replay resource access in pure account mode with exactly one enabled project and no explicit project tokens, and injects project_id', async () => {
     vi.resetModules();
-    vi.doMock('../../../src/config.js', () => ({
-      HAS_ACCOUNT_TOKEN: true,
-      PROJECTS: [],
+    const localRollbarAuth = {
+      hasAccountToken: true,
+      projects: [],
       resolveProject: vi.fn(),
       resolveAuthContext: vi.fn(async () => ({
         token: 'acct-token',
@@ -243,11 +247,14 @@ describe('read replay resource handler', () => {
       })),
       getAccountModeInfo: vi.fn(async () => ({
         active: true,
-        token: 'acct-token',
-        apiBase: 'https://api.rollbar.com/api/1',
+        access: {
+          token: 'acct-token',
+          tokenType: 'account',
+          apiBase: 'https://api.rollbar.com/api/1',
+        },
         enabledProjectCount: 1,
       })),
-    }));
+    } as unknown as RollbarAuth;
 
     const { makeRollbarRequest } = await import('../../../src/utils/api.js');
     const localMakeRollbarRequestMock = makeRollbarRequest as any;
@@ -262,7 +269,7 @@ describe('read replay resource handler', () => {
       accountModeReadCallback = handler as typeof readCallback;
     });
     const serverAccountOnly = { registerResource: resourceSpyAccountOnly } as any;
-    replayMod.registerReplayResource(serverAccountOnly);
+    replayMod.registerReplayResource(serverAccountOnly, localRollbarAuth);
 
     const uri = new URL(replayUri);
     await accountModeReadCallback!(uri, { environment, sessionId, replayId });
@@ -270,15 +277,15 @@ describe('read replay resource handler', () => {
     expect(localMakeRollbarRequestMock).toHaveBeenCalledWith(
       `https://api.rollbar.com/api/1/environment/${environment}/session/${sessionId}/replay/${replayId}?project_id=9`,
       'get-replay',
-      'acct-token'
+      expect.objectContaining({ token: 'acct-token' })
     );
   });
 
   it('propagates a clear error (does not silently proceed unresolved) when account mode has multiple projects and resolveAuthContext cannot pick one', async () => {
     vi.resetModules();
-    vi.doMock('../../../src/config.js', () => ({
-      HAS_ACCOUNT_TOKEN: false,
-      PROJECTS: [],
+    const localRollbarAuth = {
+      hasAccountToken: false,
+      projects: [],
       resolveProject: vi.fn(),
       // Mirrors what the real resolveAuthContext()/resolveProjectId() do when
       // an account token has 2+ enabled projects and no `project` was given:
@@ -292,10 +299,13 @@ describe('read replay resource handler', () => {
       }),
       getAccountModeInfo: vi.fn(async () => ({
         active: true,
-        token: 'acct-token',
-        apiBase: 'https://api.rollbar.com/api/1',
+        access: {
+          token: 'acct-token',
+          tokenType: 'account',
+          apiBase: 'https://api.rollbar.com/api/1',
+        },
       })),
-    }));
+    } as unknown as RollbarAuth;
 
     const { makeRollbarRequest } = await import('../../../src/utils/api.js');
     const localMakeRollbarRequestMock = makeRollbarRequest as any;
@@ -306,7 +316,7 @@ describe('read replay resource handler', () => {
       noProjectReadCallback = handler as typeof readCallback;
     });
     const server4 = { registerResource: resourceSpy4 } as any;
-    replayMod.registerReplayResource(server4);
+    replayMod.registerReplayResource(server4, localRollbarAuth);
 
     const uri = new URL(replayUri);
     await expect(
@@ -319,23 +329,26 @@ describe('read replay resource handler', () => {
 
   it('rejects direct resource access up front (before calling resolveAuthContext) when account mode has multiple enabled projects', async () => {
     vi.resetModules();
-    // PROJECTS is empty (account-token-only mode). Before the fix, this
-    // guard checked `PROJECTS.length > 1 && !accountMode.active`, which is
+    // projects is empty (account-token-only mode). Before the fix, this
+    // guard checked `projects.length > 1 && !accountMode.active`, which is
     // always false here regardless of enabledProjectCount, so the guard
     // never fired and execution fell through to resolveAuthContext(undefined)
     // instead of failing with this resource's own clear error message.
     const resolveAuthContextMock = vi.fn();
-    vi.doMock('../../../src/config.js', () => ({
-      HAS_ACCOUNT_TOKEN: true,
-      PROJECTS: [],
+    const localRollbarAuth = {
+      hasAccountToken: true,
+      projects: [],
       resolveAuthContext: resolveAuthContextMock,
       getAccountModeInfo: vi.fn(async () => ({
         active: true,
-        token: 'acct-token',
-        apiBase: 'https://api.rollbar.com/api/1',
+        access: {
+          token: 'acct-token',
+          tokenType: 'account',
+          apiBase: 'https://api.rollbar.com/api/1',
+        },
         enabledProjectCount: 2,
       })),
-    }));
+    } as unknown as RollbarAuth;
 
     const { makeRollbarRequest } = await import('../../../src/utils/api.js');
     const localMakeRollbarRequestMock = makeRollbarRequest as any;
@@ -346,7 +359,7 @@ describe('read replay resource handler', () => {
       guardReadCallback = handler as typeof readCallback;
     });
     const server5 = { registerResource: resourceSpy5 } as any;
-    replayMod.registerReplayResource(server5);
+    replayMod.registerReplayResource(server5, localRollbarAuth);
 
     const uri = new URL(replayUri);
     await expect(

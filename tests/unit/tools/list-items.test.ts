@@ -1,15 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { McpServer } from '@modelcontextprotocol/server';
 import { registerListItemsTool } from '../../../src/tools/list-items.js';
+import type { RollbarAuth } from '../../../src/auth.js';
 import { mockSuccessfulListItemsResponse, mockErrorResponse } from '../../fixtures/rollbar-responses.js';
 
 vi.mock('../../../src/utils/api.js', () => ({
   makeRollbarRequest: vi.fn()
 }));
 
-vi.mock('../../../src/config.js', () => ({
-  HAS_ACCOUNT_TOKEN: false,
-  PROJECTS: [
+const rollbarAuth = {
+  hasAccountToken: false,
+  projects: [
     {
       name: 'default',
       token: 'test-token',
@@ -26,8 +27,7 @@ vi.mock('../../../src/config.js', () => ({
     tokenType: 'project',
     apiBase: 'https://api.rollbar.com/api/1',
   })),
-  getUserAgent: (toolName: string) => `rollbar-mcp-server/test (tool: ${toolName})`,
-}));
+} as unknown as RollbarAuth;
 
 describe('list-items tool', () => {
   let server: McpServer;
@@ -45,7 +45,7 @@ describe('list-items tool', () => {
       })
     } as any;
 
-    registerListItemsTool(server);
+    registerListItemsTool(server, rollbarAuth);
   });
 
   afterEach(() => {
@@ -80,7 +80,7 @@ describe('list-items tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/items/?status=active&environment=production',
       'list-items',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
 
     const responseData = JSON.parse(result.content[0].text);
@@ -112,7 +112,7 @@ describe('list-items tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/items/?status=resolved&level=error&level=critical&environment=staging&page=2&query=TypeError',
       'list-items',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
 
     const responseData = JSON.parse(result.content[0].text);
@@ -132,7 +132,7 @@ describe('list-items tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/items/?status=active&environment=production',
       'list-items',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
   });
 
@@ -144,7 +144,7 @@ describe('list-items tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/items/?status=active&environment=production',
       'list-items',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
   });
 
@@ -234,7 +234,7 @@ describe('list-items tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/items/?status=active&environment=production',
       'list-items',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
   });
 
@@ -250,8 +250,7 @@ describe('list-items tool', () => {
   });
 
   it('should inject a REPEATED project_ids query param in account mode (never singular project_id, never comma-joined)', async () => {
-    const { resolveAuthContext } = await import('../../../src/config.js');
-    (resolveAuthContext as any).mockResolvedValueOnce({
+    vi.mocked(rollbarAuth.resolveAuthContext).mockResolvedValueOnce({
       token: 'acct-token',
       tokenType: 'account',
       projectId: 33,
@@ -264,7 +263,7 @@ describe('list-items tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/items/?status=active&environment=production&project_ids=33',
       'list-items',
-      'acct-token'
+      expect.objectContaining({ token: 'acct-token' })
     );
 
     const urlCall = makeRollbarRequestMock.mock.calls[0][0];

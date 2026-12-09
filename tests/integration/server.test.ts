@@ -1,25 +1,19 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
+import { RollbarAuth } from '../../src/auth.js';
 import { registerAllTools } from '../../src/tools/index.js';
 
-// Mock the config to provide PROJECTS and resolveProject
-vi.mock('../../src/config.js', () => ({
-  HAS_ACCOUNT_TOKEN: false,
-  PROJECTS: [
+const rollbarAuth = new RollbarAuth({
+  projects: [
     {
       name: 'default',
       token: 'test-token',
       apiBase: 'https://api.rollbar.com/api/1',
     },
   ],
-  resolveProject: vi.fn(() => ({
-    name: 'default',
-    token: 'test-token',
-    apiBase: 'https://api.rollbar.com/api/1',
-  })),
-  getUserAgent: (toolName: string) => `rollbar-mcp-server/test (tool: ${toolName})`,
-}));
+  apiBase: 'https://api.rollbar.com/api/1',
+});
 
 // Mock the transport
 vi.mock('@modelcontextprotocol/server/stdio', () => ({
@@ -94,7 +88,7 @@ describe('MCP Server Integration', () => {
     });
 
     const toolSpy = vi.spyOn(server, 'registerTool');
-    registerAllTools(server);
+    registerAllTools(server, rollbarAuth);
 
     expect(toolSpy.mock.calls.map(([name]) => name).sort()).toEqual([
       'get-agent-task-status',

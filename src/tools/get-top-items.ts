@@ -1,12 +1,15 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/server";
-import { resolveAuthContext } from "../config.js";
+import type { RollbarAuth } from "../auth.js";
 import { makeRollbarRequest } from "../utils/api.js";
 import { buildProjectParam } from "../utils/project-params.js";
 import { injectProjectIdQueryParam } from "../utils/params.js";
 import { RollbarApiResponse, RollbarTopItemResponse } from "../types/index.js";
 
-export function registerGetTopItemsTool(server: McpServer) {
+export function registerGetTopItemsTool(
+  server: McpServer,
+  rollbarAuth: RollbarAuth,
+) {
   server.registerTool(
     "get-top-items",
     {
@@ -16,19 +19,19 @@ export function registerGetTopItemsTool(server: McpServer) {
           .string()
           .default("production")
           .describe("Environment name (default: production)"),
-        project: buildProjectParam(),
+        project: buildProjectParam(rollbarAuth),
       }),
     },
     async ({ environment, project }) => {
-      const auth = await resolveAuthContext(project);
-      const { token, apiBase } = auth;
+      const auth = await rollbarAuth.resolveAuthContext(project);
+      const { apiBase } = auth;
       const reportUrl = injectProjectIdQueryParam(
         `${apiBase}/reports/top_active_items?hours=24&environments=${environment}&sort=occurrences`,
         auth,
       );
       const reportResponse = await makeRollbarRequest<
         RollbarApiResponse<RollbarTopItemResponse>
-      >(reportUrl, "get-top-items", token);
+      >(reportUrl, "get-top-items", auth);
 
       if (reportResponse.err !== 0) {
         const errorMessage =

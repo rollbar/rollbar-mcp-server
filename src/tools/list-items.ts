@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/server";
-import { resolveAuthContext } from "../config.js";
+import type { RollbarAuth } from "../auth.js";
 import { makeRollbarRequest } from "../utils/api.js";
 import { buildProjectParam } from "../utils/project-params.js";
 import { injectProjectIdsRepeatedQueryParam } from "../utils/params.js";
@@ -9,7 +9,10 @@ import {
   RollbarListItemsResponse,
 } from "../types/index.js";
 
-export function registerListItemsTool(server: McpServer) {
+export function registerListItemsTool(
+  server: McpServer,
+  rollbarAuth: RollbarAuth,
+) {
   server.registerTool(
     "list-items",
     {
@@ -55,7 +58,7 @@ export function registerListItemsTool(server: McpServer) {
           .string()
           .optional()
           .describe("Search query to filter items by title or content"),
-        project: buildProjectParam(),
+        project: buildProjectParam(rollbarAuth),
       }),
     },
     async ({
@@ -75,8 +78,8 @@ export function registerListItemsTool(server: McpServer) {
       query?: string;
       project?: string;
     }) => {
-      const auth = await resolveAuthContext(project);
-      const { token, apiBase } = auth;
+      const auth = await rollbarAuth.resolveAuthContext(project);
+      const { apiBase } = auth;
       // Build query parameters
       const params = new URLSearchParams();
 
@@ -111,7 +114,7 @@ export function registerListItemsTool(server: McpServer) {
 
       const listResponse = await makeRollbarRequest<
         RollbarApiResponse<RollbarListItemsResponse>
-      >(listUrl, "list-items", token);
+      >(listUrl, "list-items", auth);
 
       if (listResponse.err !== 0) {
         const errorMessage =

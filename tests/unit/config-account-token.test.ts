@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { loadLocalAuth } from "../helpers/local-auth.js";
 
 vi.mock("dotenv", () => ({
   default: {
@@ -66,7 +67,7 @@ describe("config — account access token support", () => {
         }),
       );
 
-      const { resolveAuthContext } = await import("../../src/config.js");
+      const { resolveAuthContext } = await loadLocalAuth();
       const ctx = await resolveAuthContext("Backend");
 
       expect(ctx.tokenType).toBe("account");
@@ -93,7 +94,7 @@ describe("config — account access token support", () => {
         }),
       );
 
-      const { resolveAuthContext } = await import("../../src/config.js");
+      const { resolveAuthContext } = await loadLocalAuth();
       const ctx = await resolveAuthContext("SomeProject");
 
       expect(ctx.tokenType).toBe("account");
@@ -117,9 +118,7 @@ describe("config — account access token support", () => {
         }),
       );
 
-      const { resolveAuthContext, PROJECTS } = await import(
-        "../../src/config.js"
-      );
+      const { resolveAuthContext, PROJECTS } = await loadLocalAuth();
 
       // This is the documented README example: { "accountToken": "..." }
       // with no "projects" and no "token". It must not crash the server.
@@ -145,7 +144,7 @@ describe("config — account access token support", () => {
         }),
       );
 
-      const { resolveAuthContext } = await import("../../src/config.js");
+      const { resolveAuthContext } = await loadLocalAuth();
       const ctx = await resolveAuthContext(undefined);
 
       expect(ctx.tokenType).toBe("account");
@@ -157,7 +156,7 @@ describe("config — account access token support", () => {
       process.env.ROLLBAR_ACCESS_TOKEN = "legacy-project-token";
       fetchMock.mockResolvedValueOnce(jsonResponse({}, false, 403));
 
-      const { resolveAuthContext } = await import("../../src/config.js");
+      const { resolveAuthContext } = await loadLocalAuth();
       const ctx = await resolveAuthContext(undefined);
 
       expect(ctx.tokenType).toBe("project");
@@ -169,7 +168,7 @@ describe("config — account access token support", () => {
       process.env.ROLLBAR_ACCESS_TOKEN = "legacy-project-token";
       fetchMock.mockResolvedValueOnce(jsonResponse({}, false, 403));
 
-      const { resolveAuthContext } = await import("../../src/config.js");
+      const { resolveAuthContext } = await loadLocalAuth();
 
       // A caller requesting "frontend" against a legacy env-var token
       // (synthesized as project name "default") must be rejected the same
@@ -185,7 +184,7 @@ describe("config — account access token support", () => {
       process.env.ROLLBAR_ACCESS_TOKEN = "legacy-project-token";
       fetchMock.mockResolvedValueOnce(jsonResponse({}, false, 403));
 
-      const { resolveAuthContext } = await import("../../src/config.js");
+      const { resolveAuthContext } = await loadLocalAuth();
       const ctx = await resolveAuthContext("default");
 
       expect(ctx.tokenType).toBe("project");
@@ -196,7 +195,7 @@ describe("config — account access token support", () => {
       process.env.ROLLBAR_ACCESS_TOKEN = "legacy-project-token";
       fetchMock.mockRejectedValueOnce(new Error("ECONNRESET"));
 
-      const { resolveAuthContext } = await import("../../src/config.js");
+      const { resolveAuthContext } = await loadLocalAuth();
       const ctx = await resolveAuthContext(undefined);
 
       expect(ctx.tokenType).toBe("project");
@@ -206,7 +205,7 @@ describe("config — account access token support", () => {
       );
     });
 
-    it("only probes once for the process lifetime — second resolveAuthContext call reuses cached probe + cached project list", async () => {
+    it("only probes once per RollbarAuth instance — second resolveAuthContext call reuses cached probe + cached project list", async () => {
       process.env.ROLLBAR_ACCESS_TOKEN = "legacy-token";
       fetchMock.mockResolvedValue(
         jsonResponse({
@@ -215,7 +214,7 @@ describe("config — account access token support", () => {
         }),
       );
 
-      const { resolveAuthContext } = await import("../../src/config.js");
+      const { resolveAuthContext } = await loadLocalAuth();
       await resolveAuthContext(undefined);
       const callsAfterFirst = fetchMock.mock.calls.length;
       await resolveAuthContext(undefined);
@@ -241,7 +240,7 @@ describe("config — account access token support", () => {
         }),
       );
 
-      const { resolveAuthContext } = await import("../../src/config.js");
+      const { resolveAuthContext } = await loadLocalAuth();
       const ctx = await resolveAuthContext("backend");
 
       expect(ctx.tokenType).toBe("project");
@@ -271,7 +270,7 @@ describe("config — account access token support", () => {
         }),
       );
 
-      const { resolveAuthContext } = await import("../../src/config.js");
+      const { resolveAuthContext } = await loadLocalAuth();
       const ctx = await resolveAuthContext("frontend");
 
       expect(ctx.tokenType).toBe("account");
@@ -289,7 +288,7 @@ describe("config — account access token support", () => {
         JSON.stringify({ token: "tok_from_file" }),
       );
 
-      const { resolveAuthContext } = await import("../../src/config.js");
+      const { resolveAuthContext } = await loadLocalAuth();
       const ctx = await resolveAuthContext(undefined);
 
       expect(ctx.tokenType).toBe("project");
@@ -311,7 +310,7 @@ describe("config — account access token support", () => {
         }),
       );
 
-      const { resolveAuthContext } = await import("../../src/config.js");
+      const { resolveAuthContext } = await loadLocalAuth();
       const ctx = await resolveAuthContext(undefined);
 
       expect(ctx.tokenType).toBe("project");
@@ -327,7 +326,7 @@ describe("config — account access token support", () => {
         JSON.stringify({ token: "tok_from_file" }),
       );
 
-      const { getAccountModeInfo } = await import("../../src/config.js");
+      const { getAccountModeInfo } = await loadLocalAuth();
       const info = await getAccountModeInfo();
 
       expect(info.active).toBe(false);
@@ -349,7 +348,7 @@ describe("config — account access token support", () => {
         }),
       );
 
-      const { resolveAuthContext } = await import("../../src/config.js");
+      const { resolveAuthContext } = await loadLocalAuth();
       const ctx = await resolveAuthContext("frontend");
 
       expect(ctx.tokenType).toBe("project");
@@ -370,7 +369,7 @@ describe("config — account access token support", () => {
         }),
       );
 
-      const { resolveAuthContext } = await import("../../src/config.js");
+      const { resolveAuthContext } = await loadLocalAuth();
       await expect(resolveAuthContext(undefined)).rejects.toThrow(
         /Multiple projects configured/,
       );
@@ -381,7 +380,7 @@ describe("config — account access token support", () => {
     it("throws a clear account-mode error instead of the multi-project message", async () => {
       process.env.ROLLBAR_ACCOUNT_ACCESS_TOKEN = "acct-only-token";
 
-      const { resolveProject } = await import("../../src/config.js");
+      const { resolveProject } = await loadLocalAuth();
       expect(() => resolveProject(undefined)).toThrow(/account-token mode/);
     });
   });
@@ -399,12 +398,12 @@ describe("config — account access token support", () => {
         }),
       );
 
-      const { getAccountModeInfo } = await import("../../src/config.js");
+      const { getAccountModeInfo } = await loadLocalAuth();
       const info = await getAccountModeInfo();
 
       expect(info.active).toBe(true);
-      expect(info.token).toBe("acct-env-token");
-      expect(info.apiBase).toBe("https://api.rollbar.com/api/1");
+      expect(info.access?.token).toBe("acct-env-token");
+      expect(info.access?.apiBase).toBe("https://api.rollbar.com/api/1");
       expect(info.enabledProjectCount).toBe(2);
     });
 
@@ -412,7 +411,7 @@ describe("config — account access token support", () => {
       process.env.ROLLBAR_ACCESS_TOKEN = "plain-project-token";
       fetchMock.mockResolvedValueOnce(jsonResponse({}, false, 401));
 
-      const { getAccountModeInfo } = await import("../../src/config.js");
+      const { getAccountModeInfo } = await loadLocalAuth();
       const info = await getAccountModeInfo();
 
       expect(info.active).toBe(false);
@@ -436,11 +435,11 @@ describe("config — account access token support", () => {
         }),
       );
 
-      const { getAccountModeInfo } = await import("../../src/config.js");
+      const { getAccountModeInfo } = await loadLocalAuth();
       const info = await getAccountModeInfo();
 
       expect(info.active).toBe(true);
-      expect(info.token).toBe("legacy-token");
+      expect(info.access?.token).toBe("legacy-token");
       expect(info.enabledProjectCount).toBe(1);
     });
 
@@ -457,7 +456,7 @@ describe("config — account access token support", () => {
         }),
       );
 
-      const { getAccountModeInfo } = await import("../../src/config.js");
+      const { getAccountModeInfo } = await loadLocalAuth();
       const info = await getAccountModeInfo();
 
       expect(info.active).toBe(false);

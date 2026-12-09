@@ -1,19 +1,15 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect } from "vitest";
+import {
+  buildProjectParam,
+  buildProjectsParam,
+} from "../../../src/utils/project-params.js";
 
 describe("buildProjectParam", () => {
-  beforeEach(() => {
-    vi.resetModules();
-  });
-
-  it("returns an optional free-form string schema when zero projects are configured (account-token-only mode)", async () => {
-    vi.doMock("../../../src/config.js", () => ({
-      PROJECTS: [],
-      HAS_ACCOUNT_TOKEN: true,
-    }));
-    const { buildProjectParam } =
-      await import("../../../src/utils/project-params.js");
-
-    const schema = buildProjectParam();
+  it("returns an optional free-form string schema when zero projects are configured (account-token-only mode)", () => {
+    const schema = buildProjectParam({
+      projects: [],
+      hasAccountToken: true,
+    });
 
     // The whole point of this test: with no project-token entries
     // configured, a tool call that omits `project` entirely (the normal
@@ -30,32 +26,24 @@ describe("buildProjectParam", () => {
     expect(schema.safeParse("123").success).toBe(true);
   });
 
-  it("returns an optional string schema when exactly one project is configured", async () => {
-    vi.doMock("../../../src/config.js", () => ({
-      PROJECTS: [{ name: "default", token: "t", apiBase: "base" }],
-      HAS_ACCOUNT_TOKEN: false,
-    }));
-    const { buildProjectParam } =
-      await import("../../../src/utils/project-params.js");
-
-    const schema = buildProjectParam();
+  it("returns an optional string schema when exactly one project is configured", () => {
+    const schema = buildProjectParam({
+      projects: [{ name: "default", token: "t", apiBase: "base" }],
+      hasAccountToken: false,
+    });
 
     expect(schema.safeParse(undefined).success).toBe(true);
     expect(schema.safeParse("default").success).toBe(true);
   });
 
-  it("returns a required enum schema constrained to configured names when multiple projects are configured", async () => {
-    vi.doMock("../../../src/config.js", () => ({
-      PROJECTS: [
+  it("returns a required enum schema constrained to configured names when multiple projects are configured", () => {
+    const schema = buildProjectParam({
+      projects: [
         { name: "backend", token: "t1", apiBase: "base" },
         { name: "frontend", token: "t2", apiBase: "base" },
       ],
-      HAS_ACCOUNT_TOKEN: false,
-    }));
-    const { buildProjectParam } =
-      await import("../../../src/utils/project-params.js");
-
-    const schema = buildProjectParam();
+      hasAccountToken: false,
+    });
 
     expect(schema.safeParse("backend").success).toBe(true);
     expect(schema.safeParse("frontend").success).toBe(true);
@@ -65,18 +53,14 @@ describe("buildProjectParam", () => {
     expect(schema.safeParse(undefined).success).toBe(false);
   });
 
-  it("returns a free-form string schema (not a static enum) when multiple projects AND an account token are configured", async () => {
-    vi.doMock("../../../src/config.js", () => ({
-      PROJECTS: [
+  it("returns a free-form string schema (not a static enum) when multiple projects AND an account token are configured", () => {
+    const schema = buildProjectParam({
+      projects: [
         { name: "backend", token: "t1", apiBase: "base" },
         { name: "frontend", token: "t2", apiBase: "base" },
       ],
-      HAS_ACCOUNT_TOKEN: true,
-    }));
-    const { buildProjectParam } =
-      await import("../../../src/utils/project-params.js");
-
-    const schema = buildProjectParam();
+      hasAccountToken: true,
+    });
 
     // Hybrid config: explicit project tokens for "backend"/"frontend", plus
     // an account token that can also reach any other project on the
@@ -93,20 +77,8 @@ describe("buildProjectParam", () => {
 });
 
 describe("buildProjectsParam", () => {
-  beforeEach(() => {
-    vi.resetModules();
-  });
-
-  async function build(config: { PROJECTS: unknown[]; HAS_ACCOUNT_TOKEN: boolean }) {
-    vi.doMock("../../../src/config.js", () => config);
-    const { buildProjectsParam } = await import(
-      "../../../src/utils/project-params.js"
-    );
-    return buildProjectsParam();
-  }
-
-  it("accepts one project, a list, or none in account-token mode", async () => {
-    const schema = await build({ PROJECTS: [], HAS_ACCOUNT_TOKEN: true });
+  it("accepts one project, a list, or none in account-token mode", () => {
+    const schema = buildProjectsParam({ projects: [], hasAccountToken: true });
 
     expect(schema.safeParse(undefined).success).toBe(true);
     expect(schema.safeParse("Backend").success).toBe(true);
@@ -114,26 +86,26 @@ describe("buildProjectsParam", () => {
     expect(schema.safeParse([]).success).toBe(false);
   });
 
-  it("accepts a list alongside project tokens when an account token is also configured", async () => {
-    const schema = await build({
-      PROJECTS: [
+  it("accepts a list alongside project tokens when an account token is also configured", () => {
+    const schema = buildProjectsParam({
+      projects: [
         { name: "backend", token: "t1", apiBase: "base" },
         { name: "frontend", token: "t2", apiBase: "base" },
       ],
-      HAS_ACCOUNT_TOKEN: true,
+      hasAccountToken: true,
     });
 
     expect(schema.safeParse(undefined).success).toBe(true);
     expect(schema.safeParse(["backend", "frontend"]).success).toBe(true);
   });
 
-  it("requires exactly one configured name when only project tokens are configured", async () => {
-    const schema = await build({
-      PROJECTS: [
+  it("requires exactly one configured name when only project tokens are configured", () => {
+    const schema = buildProjectsParam({
+      projects: [
         { name: "backend", token: "t1", apiBase: "base" },
         { name: "frontend", token: "t2", apiBase: "base" },
       ],
-      HAS_ACCOUNT_TOKEN: false,
+      hasAccountToken: false,
     });
 
     expect(schema.safeParse("backend").success).toBe(true);

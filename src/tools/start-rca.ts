@@ -1,8 +1,12 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import type { RollbarAuth } from "../auth.js";
 import { startRcaParamsSchema } from "../utils/agent-task-params.js";
 import { startAgentTask } from "../utils/agent-tasks.js";
 
-export function registerStartRcaTool(server: McpServer) {
+export function registerStartRcaTool(
+  server: McpServer,
+  rollbarAuth: RollbarAuth,
+) {
   server.registerTool(
     "start-rca",
     {
@@ -16,7 +20,7 @@ export function registerStartRcaTool(server: McpServer) {
       },
     },
     async (params) => {
-      const result = await startAgentTask({
+      const result = await startAgentTask(rollbarAuth, {
         kind: "rca",
         body: params,
       });

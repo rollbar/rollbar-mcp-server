@@ -3,12 +3,7 @@ import type {
   McpServer,
   ReadResourceTemplateCallback,
 } from "@modelcontextprotocol/server";
-import {
-  PROJECTS,
-  AuthContext,
-  getAccountModeInfo,
-  resolveAuthContext,
-} from "../config.js";
+import type { AuthContext, RollbarAuth } from "../auth.js";
 import { makeRollbarRequest } from "../utils/api.js";
 import { injectProjectIdQueryParam } from "../utils/params.js";
 import { RollbarApiResponse } from "../types/index.js";
@@ -83,17 +78,17 @@ export async function fetchReplayData(
   environment: string,
   sessionId: string,
   replayId: string,
-  token: string,
-  apiBase: string,
-  auth?: AuthContext,
+  auth: AuthContext,
 ): Promise<unknown> {
-  const rawUrl = buildReplayApiUrl(apiBase, environment, sessionId, replayId);
-  const replayUrl = auth ? injectProjectIdQueryParam(rawUrl, auth) : rawUrl;
+  const replayUrl = injectProjectIdQueryParam(
+    buildReplayApiUrl(auth.apiBase, environment, sessionId, replayId),
+    auth,
+  );
 
   const replayResponse = await makeRollbarRequest<RollbarApiResponse<unknown>>(
     replayUrl,
     "get-replay",
-    token,
+    auth,
   );
 
   if (replayResponse.err !== 0) {
@@ -105,72 +100,70 @@ export async function fetchReplayData(
   return replayResponse.result;
 }
 
-const readReplayResource: ReadResourceTemplateCallback = async (
-  uri,
-  variables,
-) => {
-  const accountMode = await getAccountModeInfo();
-  // In a hybrid config (account token + explicit project tokens), each
-  // explicit project entry is an additional addressable project beyond
-  // whatever the account token itself can reach, so it must count toward
-  // the single-project check too.
-  const tooManyProjects = accountMode.active
-    ? (accountMode.enabledProjectCount ?? 0) + PROJECTS.length > 1
-    : PROJECTS.length > 1;
-  if (tooManyProjects) {
-    throw new Error(
-      "Direct replay resource access is not supported when multiple projects are configured. " +
-        "Use the get-replay tool with a project parameter instead.",
+const readReplayResource =
+  (rollbarAuth: RollbarAuth): ReadResourceTemplateCallback =>
+  async (uri, variables) => {
+    const accountMode = await rollbarAuth.getAccountModeInfo();
+    // In a hybrid config (account token + explicit project tokens), each
+    // explicit project entry is an additional addressable project beyond
+    // whatever the account token itself can reach, so it must count toward
+    // the single-project check too.
+    const tooManyProjects = accountMode.active
+      ? (accountMode.enabledProjectCount ?? 0) + rollbarAuth.projects.length > 1
+      : rollbarAuth.projects.length > 1;
+    if (tooManyProjects) {
+      throw new Error(
+        "Direct replay resource access is not supported when multiple projects are configured. " +
+          "Use the get-replay tool with a project parameter instead.",
+      );
+    }
+    const auth = await rollbarAuth.resolveAuthContext(undefined);
+
+    const environmentValue = normalizeTemplateVariable(variables.environment);
+    const sessionValue = normalizeTemplateVariable(variables.sessionId);
+    const replayValue = normalizeTemplateVariable(variables.replayId);
+
+    const environment = environmentValue
+      ? decodeURIComponent(environmentValue)
+      : "";
+    const sessionId = sessionValue ? decodeURIComponent(sessionValue) : "";
+    const replayId = replayValue ? decodeURIComponent(replayValue) : "";
+
+    if (!environment || !sessionId || !replayId) {
+      throw new Error("Invalid replay resource URI");
+    }
+
+    const resourceUri = buildReplayResourceUri(
+      environment,
+      sessionId,
+      replayId,
     );
-  }
-  const auth = await resolveAuthContext(undefined);
-  const { token, apiBase } = auth;
+    const cached = getCachedReplayData(resourceUri);
 
-  const environmentValue = normalizeTemplateVariable(variables.environment);
-  const sessionValue = normalizeTemplateVariable(variables.sessionId);
-  const replayValue = normalizeTemplateVariable(variables.replayId);
+    const replayData =
+      cached !== undefined
+        ? cached
+        : await fetchReplayData(environment, sessionId, replayId, auth);
 
-  const environment = environmentValue
-    ? decodeURIComponent(environmentValue)
-    : "";
-  const sessionId = sessionValue ? decodeURIComponent(sessionValue) : "";
-  const replayId = replayValue ? decodeURIComponent(replayValue) : "";
+    if (cached === undefined) {
+      cacheReplayData(resourceUri, replayData);
+    }
 
-  if (!environment || !sessionId || !replayId) {
-    throw new Error("Invalid replay resource URI");
-  }
-
-  const resourceUri = buildReplayResourceUri(environment, sessionId, replayId);
-  const cached = getCachedReplayData(resourceUri);
-
-  const replayData =
-    cached !== undefined
-      ? cached
-      : await fetchReplayData(
-          environment,
-          sessionId,
-          replayId,
-          token,
-          apiBase,
-          auth,
-        );
-
-  if (cached === undefined) {
-    cacheReplayData(resourceUri, replayData);
-  }
-
-  return {
-    contents: [
-      {
-        uri: uri.toString(),
-        mimeType: REPLAY_MIME_TYPE,
-        text: JSON.stringify(replayData),
-      },
-    ],
+    return {
+      contents: [
+        {
+          uri: uri.toString(),
+          mimeType: REPLAY_MIME_TYPE,
+          text: JSON.stringify(replayData),
+        },
+      ],
+    };
   };
-};
 
-export function registerReplayResource(server: McpServer) {
+export function registerReplayResource(
+  server: McpServer,
+  rollbarAuth: RollbarAuth,
+) {
   if (registeredServers.has(server)) {
     return;
   }
@@ -188,7 +181,7 @@ export function registerReplayResource(server: McpServer) {
         "Session replay payloads returned from the Rollbar Replay API.",
       mimeType: REPLAY_MIME_TYPE,
     },
-    readReplayResource,
+    readReplayResource(rollbarAuth),
   );
 
   registeredServers.add(server);

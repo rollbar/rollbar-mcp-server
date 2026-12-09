@@ -1,4 +1,12 @@
+import type { ApiAccess } from "../auth.js";
 import { getUserAgent } from "../config.js";
+
+/** The header that carries a token to the API. */
+export function authHeaders(
+  access: Pick<ApiAccess, "token" | "tokenType">,
+): Record<string, string> {
+  return { "X-Rollbar-Access-Token": access.token };
+}
 
 // Builds a short, actionable hint appended to 401/403 error messages,
 // naming the most likely cause instead of leaving the caller with a bare
@@ -51,12 +59,12 @@ function buildAuthErrorHint(
 export async function makeRollbarRequest<T>(
   url: string,
   toolName: string,
-  token: string,
+  access: Pick<ApiAccess, "token" | "tokenType">,
   options?: RequestInit,
 ): Promise<T> {
   const headers = {
     "User-Agent": getUserAgent(toolName),
-    "X-Rollbar-Access-Token": token,
+    ...authHeaders(access),
     Accept: "application/json",
     ...options?.headers,
   };

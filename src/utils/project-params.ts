@@ -1,8 +1,13 @@
 import { z } from "zod";
-import { HAS_ACCOUNT_TOKEN, PROJECTS } from "../config.js";
+import type { RollbarAuth } from "../auth.js";
 
-export function buildProjectParam() {
-  if (PROJECTS.length === 0 || HAS_ACCOUNT_TOKEN) {
+type ProjectSource = Pick<RollbarAuth, "projects" | "hasAccountToken">;
+
+export function buildProjectParam({
+  projects,
+  hasAccountToken,
+}: ProjectSource) {
+  if (projects.length === 0 || hasAccountToken) {
     // Account-token mode (no project-token entries configured, or a hybrid
     // config combining explicit project tokens with an account token): the
     // set of valid project names/ids is dynamic (resolved from the account
@@ -18,13 +23,13 @@ export function buildProjectParam() {
         "Project name or numeric id (optional when the account has exactly one enabled project)",
       );
   }
-  if (PROJECTS.length === 1) {
+  if (projects.length === 1) {
     return z
       .string()
       .optional()
       .describe("Project name (optional when only one project is configured)");
   }
-  const names = PROJECTS.map((p) => p.name) as [string, ...string[]];
+  const names = projects.map((p) => p.name) as [string, ...string[]];
   return z.enum(names).describe(`Project name. One of: ${names.join(", ")}`);
 }
 
@@ -33,11 +38,11 @@ export function buildProjectParam() {
  * in one request: it also accepts a list, and an omitted project means every
  * project the token can read. Pair with resolveProjectScope().
  */
-export function buildProjectsParam() {
-  if (PROJECTS.length > 1 && !HAS_ACCOUNT_TOKEN) {
+export function buildProjectsParam(source: ProjectSource) {
+  if (source.projects.length > 1 && !source.hasAccountToken) {
     // Project tokens only: each reaches just its own project, so the caller
     // must still pick one.
-    return buildProjectParam();
+    return buildProjectParam(source);
   }
   return z
     .union([z.string(), z.array(z.string()).min(1)])

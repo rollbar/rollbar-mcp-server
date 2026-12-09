@@ -3,7 +3,7 @@ import path from "node:path";
 import { tmpdir } from "node:os";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { PROJECTS, getAccountModeInfo, resolveAuthContext } from "../config.js";
+import type { RollbarAuth } from "../auth.js";
 import { buildProjectParam } from "../utils/project-params.js";
 import {
   buildReplayResourceUri,
@@ -53,7 +53,10 @@ async function writeReplayToFile(
   return filePath;
 }
 
-export function registerGetReplayTool(server: McpServer) {
+export function registerGetReplayTool(
+  server: McpServer,
+  rollbarAuth: RollbarAuth,
+) {
   server.registerTool(
     "get-replay",
     {
@@ -71,23 +74,24 @@ export function registerGetReplayTool(server: McpServer) {
         delivery: DELIVERY_MODE.optional().describe(
           "How to return the replay payload. Defaults to 'file' (writes JSON to a temp file); 'resource' returns a rollbar:// link.",
         ),
-        project: buildProjectParam(),
+        project: buildProjectParam(rollbarAuth),
       }),
     },
     async ({ environment, sessionId, replayId, delivery, project }) => {
       const deliveryMode = delivery ?? "file";
-      const auth = await resolveAuthContext(project);
-      const { token, apiBase } = auth;
+      const auth = await rollbarAuth.resolveAuthContext(project);
 
       if (deliveryMode === "resource") {
-        const accountMode = await getAccountModeInfo();
+        const accountMode = await rollbarAuth.getAccountModeInfo();
         // In a hybrid config (account token + explicit project tokens), each
         // explicit project entry is an additional addressable project beyond
         // whatever the account token itself can reach, so it must count
         // toward the single-project check too.
         const tooManyProjects = accountMode.active
-          ? (accountMode.enabledProjectCount ?? 0) + PROJECTS.length > 1
-          : PROJECTS.length > 1;
+          ? (accountMode.enabledProjectCount ?? 0) +
+              rollbarAuth.projects.length >
+            1
+          : rollbarAuth.projects.length > 1;
         if (tooManyProjects) {
           throw new Error(
             'delivery="resource" is not supported when multiple projects are configured. Use delivery="file" and specify the project parameter instead.',
@@ -99,8 +103,6 @@ export function registerGetReplayTool(server: McpServer) {
         environment,
         sessionId,
         replayId,
-        token,
-        apiBase,
         auth,
       );
 

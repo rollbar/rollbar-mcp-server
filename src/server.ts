@@ -1,27 +1,11 @@
 import "./load-env.js";
 import "./utils/proxy.js";
-import { McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
-import { registerAllTools } from "./tools/index.js";
-import { registerAllResources } from "./resources/index.js";
+import { RollbarAuth } from "./auth.js";
+import { loadConfig } from "./config.js";
+import { createServer } from "./server-factory.js";
 
-// Create server instance
-const server = new McpServer(
-  {
-    name: "rollbar",
-    version: "0.0.1",
-  },
-  {
-    capabilities: {
-      resources: {},
-      tools: {},
-    },
-  },
-);
-
-// Register all tools
-registerAllResources(server);
-registerAllTools(server);
+const server = createServer(new RollbarAuth(loadConfig()));
 
 async function main() {
   const transport = new StdioServerTransport();
