@@ -83,12 +83,12 @@ describe("connected-user authentication", () => {
     "loads user-token config and uses that identity even for explicitly configured projects: %j",
     async (config) => {
       configFile(config);
-      const { auth, resolveAuthContext, HAS_ACCOUNT_TOKEN } =
+      const { auth, resolveAuthContext, REACHES_ANY_PROJECT } =
         await loadLocalAuth();
       const { buildProjectParam } =
         await import("../../src/utils/project-params.js");
       expect(process.exit).not.toHaveBeenCalled();
-      expect(HAS_ACCOUNT_TOKEN).toBe(true);
+      expect(REACHES_ANY_PROJECT).toBe(true);
       expect(buildProjectParam(auth).parse("12")).toBe("12");
       expect(await resolveAuthContext("Backend")).toMatchObject({
         token: "file-user",

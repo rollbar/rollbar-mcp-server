@@ -15,7 +15,7 @@ vi.mock("../../../src/utils/api.js", () => ({
 }));
 
 const rollbarAuth = {
-  hasAccountToken: false,
+  reachesAnyProject: false,
   projects: [
     {
       name: "default",
@@ -23,11 +23,6 @@ const rollbarAuth = {
       apiBase: "https://api.rollbar.com/api/1",
     },
   ],
-  resolveProject: vi.fn(() => ({
-    name: "default",
-    token: "test-token",
-    apiBase: "https://api.rollbar.com/api/1",
-  })),
   resolveAuthContext: vi.fn(async () => ({
     token: "test-token",
     tokenType: "project",

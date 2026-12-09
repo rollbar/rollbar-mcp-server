@@ -21,7 +21,7 @@ vi.mock('node:fs/promises', () => ({
 }));
 
 const rollbarAuth = {
-  hasAccountToken: false,
+  reachesAnyProject: false,
   projects: [
     {
       name: 'default',
@@ -29,11 +29,6 @@ const rollbarAuth = {
       apiBase: 'https://api.rollbar.com/api/1',
     },
   ],
-  resolveProject: vi.fn(() => ({
-    name: 'default',
-    token: 'test-token',
-    apiBase: 'https://api.rollbar.com/api/1',
-  })),
   resolveAuthContext: vi.fn(async () => ({
     token: 'test-token',
     tokenType: 'project',
@@ -255,16 +250,11 @@ describe('get-replay tool', () => {
 
   it('returns a link that names the project when multiple projects are configured', async () => {
     const localRollbarAuth = {
-      hasAccountToken: false,
+      reachesAnyProject: false,
       projects: [
         { name: 'backend', token: 'token-1', apiBase: 'https://api.rollbar.com/api/1' },
         { name: 'frontend', token: 'token-2', apiBase: 'https://api.rollbar.com/api/1' },
       ],
-      resolveProject: vi.fn(() => ({
-        name: 'backend',
-        token: 'token-1',
-        apiBase: 'https://api.rollbar.com/api/1',
-      })),
       resolveAuthContext: vi.fn(async () => ({
         token: 'token-1',
         tokenType: 'project',
@@ -306,7 +296,7 @@ describe('get-replay tool', () => {
 
   it('returns a link that names the project in account-token-only mode when the account has multiple enabled projects', async () => {
     const localRollbarAuth = {
-      hasAccountToken: true,
+      reachesAnyProject: true,
       projects: [],
       resolveAuthContext: vi.fn(async () => ({
         token: 'acct-token',
@@ -360,7 +350,7 @@ describe('get-replay tool', () => {
     // resolveAuthContext(undefined) succeeds, but the explicit project tokens
     // make three in all.
     const localRollbarAuth = {
-      hasAccountToken: true,
+      reachesAnyProject: true,
       projects: [
         { name: 'backend', token: 'token-1', apiBase: 'https://api.rollbar.com/api/1' },
         { name: 'frontend', token: 'token-2', apiBase: 'https://api.rollbar.com/api/1' },
@@ -407,7 +397,7 @@ describe('get-replay tool', () => {
     // As the real resolveAuthContext() fails with no project and several to
     // choose from: its error must not be the one the caller sees.
     const localRollbarAuth = {
-      hasAccountToken: true,
+      reachesAnyProject: true,
       projects: [],
       resolveAuthContext: vi.fn(async () => {
         throw new Error(
@@ -451,7 +441,7 @@ describe('get-replay tool', () => {
 
   it('should allow delivery=resource in account-token mode when the account has exactly one enabled project', async () => {
     const localRollbarAuth = {
-      hasAccountToken: true,
+      reachesAnyProject: true,
       projects: [],
       resolveAuthContext: vi.fn(async () => ({
         token: 'acct-token',
@@ -494,16 +484,11 @@ describe('get-replay tool', () => {
 
   it('should still allow delivery=file when multiple projects are configured', async () => {
     const localRollbarAuth = {
-      hasAccountToken: false,
+      reachesAnyProject: false,
       projects: [
         { name: 'backend', token: 'token-1', apiBase: 'https://api.rollbar.com/api/1' },
         { name: 'frontend', token: 'token-2', apiBase: 'https://api.rollbar.com/api/1' },
       ],
-      resolveProject: vi.fn(() => ({
-        name: 'backend',
-        token: 'token-1',
-        apiBase: 'https://api.rollbar.com/api/1',
-      })),
       resolveAuthContext: vi.fn(async () => ({
         token: 'token-1',
         tokenType: 'project',

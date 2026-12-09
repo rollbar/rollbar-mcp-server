@@ -8,7 +8,7 @@ describe("buildProjectParam", () => {
   it("returns an optional free-form string schema when zero projects are configured (account-token-only mode)", () => {
     const schema = buildProjectParam({
       projects: [],
-      hasAccountToken: true,
+      reachesAnyProject: true,
     });
 
     // The whole point of this test: with no project-token entries
@@ -29,7 +29,7 @@ describe("buildProjectParam", () => {
   it("returns an optional string schema when exactly one project is configured", () => {
     const schema = buildProjectParam({
       projects: [{ name: "default", token: "t", apiBase: "base" }],
-      hasAccountToken: false,
+      reachesAnyProject: false,
     });
 
     expect(schema.safeParse(undefined).success).toBe(true);
@@ -42,7 +42,7 @@ describe("buildProjectParam", () => {
         { name: "backend", token: "t1", apiBase: "base" },
         { name: "frontend", token: "t2", apiBase: "base" },
       ],
-      hasAccountToken: false,
+      reachesAnyProject: false,
     });
 
     expect(schema.safeParse("backend").success).toBe(true);
@@ -59,7 +59,7 @@ describe("buildProjectParam", () => {
         { name: "backend", token: "t1", apiBase: "base" },
         { name: "frontend", token: "t2", apiBase: "base" },
       ],
-      hasAccountToken: true,
+      reachesAnyProject: true,
     });
 
     // Hybrid config: explicit project tokens for "backend"/"frontend", plus
@@ -78,7 +78,7 @@ describe("buildProjectParam", () => {
 
 describe("buildProjectsParam", () => {
   it("accepts one project, a list, or none in account-token mode", () => {
-    const schema = buildProjectsParam({ projects: [], hasAccountToken: true });
+    const schema = buildProjectsParam({ projects: [], reachesAnyProject: true });
 
     expect(schema.safeParse(undefined).success).toBe(true);
     expect(schema.safeParse("Backend").success).toBe(true);
@@ -92,7 +92,7 @@ describe("buildProjectsParam", () => {
         { name: "backend", token: "t1", apiBase: "base" },
         { name: "frontend", token: "t2", apiBase: "base" },
       ],
-      hasAccountToken: true,
+      reachesAnyProject: true,
     });
 
     expect(schema.safeParse(undefined).success).toBe(true);
@@ -105,7 +105,7 @@ describe("buildProjectsParam", () => {
         { name: "backend", token: "t1", apiBase: "base" },
         { name: "frontend", token: "t2", apiBase: "base" },
       ],
-      hasAccountToken: false,
+      reachesAnyProject: false,
     });
 
     expect(schema.safeParse("backend").success).toBe(true);

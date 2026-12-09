@@ -55,7 +55,7 @@ describe("loadLocalCredentials", () => {
 
     expect(process.exit).not.toHaveBeenCalled();
     expect(local.credentials.projects).toEqual([]);
-    expect(auth.hasAccountToken).toBe(true);
+    expect(auth.reachesAnyProject).toBe(true);
   });
 
   it("starts when the login file can't be read, so tool calls can say why", async () => {
@@ -69,7 +69,7 @@ describe("loadLocalCredentials", () => {
     const auth = await createLocalAuth(await loadLocalCredentials(login));
 
     expect(process.exit).not.toHaveBeenCalled();
-    expect(auth.hasAccountToken).toBe(true);
+    expect(auth.reachesAnyProject).toBe(true);
   });
 
   it("starts with only a configured token, and notes there's no login", async () => {
@@ -84,7 +84,7 @@ describe("loadLocalCredentials", () => {
 
     expect(process.exit).not.toHaveBeenCalled();
     expect(auth.projects).toHaveLength(1);
-    expect(auth.hasAccountToken).toBe(false);
+    expect(auth.reachesAnyProject).toBe(false);
   });
 
   it("exits on an invalid ROLLBAR_OAUTH_ISSUER", async () => {

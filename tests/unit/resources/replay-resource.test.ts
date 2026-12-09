@@ -11,7 +11,7 @@ vi.mock('../../../src/utils/api.js', () => ({
 }));
 
 const rollbarAuth = {
-  hasAccountToken: false,
+  reachesAnyProject: false,
   projects: [
     {
       name: 'default',
@@ -19,11 +19,6 @@ const rollbarAuth = {
       apiBase: 'https://api.rollbar.com/api/1',
     },
   ],
-  resolveProject: vi.fn(() => ({
-    name: 'default',
-    token: 'test-token',
-    apiBase: 'https://api.rollbar.com/api/1',
-  })),
   resolveAuthContext: vi.fn(async () => ({
     token: 'test-token',
     tokenType: 'project',
@@ -245,12 +240,11 @@ describe('read replay resource handler', () => {
   it('throws when projects.length > 1 with message to use get-replay tool', async () => {
     vi.resetModules();
     const localRollbarAuth = {
-      hasAccountToken: false,
+      reachesAnyProject: false,
       projects: [
         { name: 'backend', token: 't1', apiBase: 'https://api.rollbar.com/api/1' },
         { name: 'frontend', token: 't2', apiBase: 'https://api.rollbar.com/api/1' },
       ],
-      resolveProject: vi.fn(),
       resolveAuthContext: vi.fn(),
       getAccountModeInfo: vi.fn(async () => ({ active: false })),
       reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
@@ -285,12 +279,11 @@ describe('read replay resource handler', () => {
     // projects the request meant. The guard must count projects.length
     // toward the total so this case is rejected up front instead.
     const localRollbarAuth = {
-      hasAccountToken: true,
+      reachesAnyProject: true,
       projects: [
         { name: 'backend', token: 't1', apiBase: 'https://api.rollbar.com/api/1' },
         { name: 'frontend', token: 't2', apiBase: 'https://api.rollbar.com/api/1' },
       ],
-      resolveProject: vi.fn(),
       resolveAuthContext: vi.fn(),
       getAccountModeInfo: vi.fn(async () => ({
         active: true,
@@ -323,9 +316,8 @@ describe('read replay resource handler', () => {
   it('allows direct replay resource access in pure account mode with exactly one enabled project and no explicit project tokens, and injects project_id', async () => {
     vi.resetModules();
     const localRollbarAuth = {
-      hasAccountToken: true,
+      reachesAnyProject: true,
       projects: [],
-      resolveProject: vi.fn(),
       resolveAuthContext: vi.fn(async () => ({
         token: 'acct-token',
         tokenType: 'account',
@@ -372,9 +364,8 @@ describe('read replay resource handler', () => {
   it('propagates a clear error (does not silently proceed unresolved) when account mode has multiple projects and resolveAuthContext cannot pick one', async () => {
     vi.resetModules();
     const localRollbarAuth = {
-      hasAccountToken: false,
+      reachesAnyProject: false,
       projects: [],
-      resolveProject: vi.fn(),
       // Mirrors what the real resolveAuthContext()/resolveProjectId() do when
       // an account token has 2+ enabled projects and no `project` was given:
       // they throw rather than resolving a projectId. The read-resource
@@ -425,7 +416,7 @@ describe('read replay resource handler', () => {
     // instead of failing with this resource's own clear error message.
     const resolveAuthContextMock = vi.fn();
     const localRollbarAuth = {
-      hasAccountToken: true,
+      reachesAnyProject: true,
       projects: [],
       resolveAuthContext: resolveAuthContextMock,
       getAccountModeInfo: vi.fn(async () => ({
@@ -470,7 +461,7 @@ describe('read replay resource handler', () => {
       apiBase: 'https://api.rollbar.com/api/1',
     }));
     const localRollbarAuth = {
-      hasAccountToken: true,
+      reachesAnyProject: true,
       projects: [],
       resolveAuthContext: resolveAuthContextMock,
       getAccountModeInfo: vi.fn(async () => ({

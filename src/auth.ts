@@ -141,14 +141,15 @@ export class RollbarAuth {
   readonly projects: ProjectConfig[];
 
   /**
-   * Whether an explicit account or user token (env var or config file key)
-   * is configured, or there was a login when the server was built. Used by
-   * buildProjectParam() to decide the `project` param's schema — a hybrid
-   * config (explicit project tokens + an account token) must not restrict
-   * `project` to just the explicitly-listed names, since the account token
-   * can also reach any other project on the account.
+   * Whether `project` can name any project the token reaches, not just the
+   * configured names: an explicit account or user token (env var or config
+   * file key) is configured, or there was a login when the server was built.
+   * Used by buildProjectParam() to decide the `project` param's schema — a
+   * hybrid config (explicit project tokens + an account token) must not
+   * restrict `project` to just the explicitly-listed names, since the account
+   * token can also reach any other project on the account.
    */
-  readonly hasAccountToken: boolean;
+  readonly reachesAnyProject: boolean;
 
   private readonly oauth?: OAuthSource;
   private readonly fetch?: FetchLike;
@@ -175,7 +176,7 @@ export class RollbarAuth {
       : credentials.accountToken
         ? { token: credentials.accountToken, tokenType: "account" }
         : undefined;
-    this.hasAccountToken =
+    this.reachesAnyProject =
       Boolean(this.accountAuth) || Boolean(options.loggedIn);
     this.oauth = options.oauth;
     this.fetch = options.fetch;
@@ -220,7 +221,11 @@ export class RollbarAuth {
     return this.access(legacyProject.token, result, legacyProject.apiBase);
   }
 
-  resolveProject(name: string | undefined): ProjectConfig {
+  /**
+   * The configured project token for `name`, or the only one when `name` is
+   * left out. Throws a helpful error when the name is missing or unknown.
+   */
+  private resolveProject(name: string | undefined): ProjectConfig {
     const projects = this.projects;
     if (projects.length === 1 && name === undefined) {
       return projects[0];

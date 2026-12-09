@@ -25,8 +25,7 @@ export async function loadLocalAuth(options: { login?: LocalLogin } = {}) {
   return {
     auth,
     PROJECTS: auth.projects,
-    HAS_ACCOUNT_TOKEN: auth.hasAccountToken,
-    resolveProject: auth.resolveProject.bind(auth),
+    REACHES_ANY_PROJECT: auth.reachesAnyProject,
     resolveAuthContext: auth.resolveAuthContext.bind(auth),
     resolveUserAuthContext: auth.resolveUserAuthContext.bind(auth),
     resolveProjectScope: auth.resolveProjectScope.bind(auth),

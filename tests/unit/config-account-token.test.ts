@@ -356,7 +356,7 @@ describe("config — account access token support", () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it("resolveAuthContext(undefined) throws the same helpful error as resolveProject", async () => {
+    it("resolveAuthContext(undefined) asks which project, naming them", async () => {
       existsSyncMock.mockImplementation((p: string) =>
         p.endsWith(".rollbar-mcp.json"),
       );
@@ -373,15 +373,6 @@ describe("config — account access token support", () => {
       await expect(resolveAuthContext(undefined)).rejects.toThrow(
         /Multiple projects configured/,
       );
-    });
-  });
-
-  describe("resolveProject() in pure account-mode (zero project-token projects)", () => {
-    it("throws a clear account-mode error instead of the multi-project message", async () => {
-      process.env.ROLLBAR_ACCOUNT_ACCESS_TOKEN = "acct-only-token";
-
-      const { resolveProject } = await loadLocalAuth();
-      expect(() => resolveProject(undefined)).toThrow(/account-token mode/);
     });
   });
 

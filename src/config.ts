@@ -272,7 +272,8 @@ export function loadConfig(): Credentials | null {
     }
 
     // If only an account token is present (no project token), synthesize an
-    // empty project list — resolveProject()'s account-mode path takes over.
+    // empty project list — RollbarAuth then resolves projects with the
+    // account token.
     const projects: ProjectConfig[] =
       token && token.length > 0
         ? [

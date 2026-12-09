@@ -180,8 +180,8 @@ describe("RollbarAuth with an OAuth login", () => {
       loggedIn: false,
     });
 
-    expect(loggedIn.hasAccountToken).toBe(true);
-    expect(loggedOut.hasAccountToken).toBe(false);
+    expect(loggedIn.reachesAnyProject).toBe(true);
+    expect(loggedOut.reachesAnyProject).toBe(false);
     // Configured tokens stay available for when the login ends.
     expect(loggedIn.projects).toEqual(projectTokens.projects);
   });

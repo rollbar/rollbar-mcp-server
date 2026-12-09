@@ -1,13 +1,13 @@
 import { z } from "zod";
 import type { RollbarAuth } from "../auth.js";
 
-type ProjectSource = Pick<RollbarAuth, "projects" | "hasAccountToken">;
+type ProjectSource = Pick<RollbarAuth, "projects" | "reachesAnyProject">;
 
 export function buildProjectParam({
   projects,
-  hasAccountToken,
+  reachesAnyProject,
 }: ProjectSource) {
-  if (projects.length === 0 || hasAccountToken) {
+  if (projects.length === 0 || reachesAnyProject) {
     // Account-token mode (no project-token entries configured, or a hybrid
     // config combining explicit project tokens with an account token): the
     // set of valid project names/ids is dynamic (resolved from the account
@@ -39,7 +39,7 @@ export function buildProjectParam({
  * project the token can read. Pair with resolveProjectScope().
  */
 export function buildProjectsParam(source: ProjectSource) {
-  if (source.projects.length > 1 && !source.hasAccountToken) {
+  if (source.projects.length > 1 && !source.reachesAnyProject) {
     // Project tokens only: each reaches just its own project, so the caller
     // must still pick one.
     return buildProjectParam(source);
