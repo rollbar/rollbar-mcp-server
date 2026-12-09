@@ -1,0 +1,167 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  RollbarAuth,
+  type ApiAccess,
+  type Credentials,
+  type OAuthSource,
+} from "../../src/auth.js";
+import { __resetProjectsCacheForTests } from "../../src/utils/projects-cache.js";
+
+const configuredApiBase = "https://rollbar.example/api/1";
+const loginAccess: ApiAccess = {
+  token: "jwt",
+  tokenType: "oauth",
+  apiBase: "https://api.rollbar.com/api/1",
+};
+
+const projectTokens: Credentials = {
+  projects: [
+    { name: "backend", token: "backend-token", apiBase: configuredApiBase },
+    { name: "frontend", token: "frontend-token", apiBase: configuredApiBase },
+  ],
+  apiBase: configuredApiBase,
+};
+
+function source(access: () => Promise<ApiAccess | null>): OAuthSource {
+  return { access: vi.fn(access) };
+}
+
+function projects(...names: string[]) {
+  return new Response(
+    JSON.stringify({
+      err: 0,
+      result: names.map((name, index) => ({
+        id: index + 1,
+        name,
+        status: "enabled",
+      })),
+    }),
+  );
+}
+
+describe("RollbarAuth with an OAuth login", () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    __resetProjectsCacheForTests();
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("uses the login for a project that also has a configured token", async () => {
+    fetchMock.mockResolvedValueOnce(projects("backend", "frontend"));
+    const auth = new RollbarAuth(projectTokens, {
+      oauth: source(async () => loginAccess),
+    });
+
+    await expect(auth.resolveAuthContext("backend")).resolves.toEqual({
+      ...loginAccess,
+      projectId: 1,
+    });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("https://api.rollbar.com/api/1/projects");
+    expect(init.headers).toEqual({
+      Accept: "application/json",
+      Authorization: "Bearer jwt",
+    });
+  });
+
+  it("acts as the user for tools that need a user token", async () => {
+    const auth = new RollbarAuth(projectTokens, {
+      oauth: source(async () => loginAccess),
+    });
+
+    await expect(auth.resolveUserAuthContext("write")).resolves.toEqual(
+      loginAccess,
+    );
+    fetchMock.mockResolvedValueOnce(projects("backend"));
+    await expect(
+      auth.resolveAuthContext(undefined, { requireUserToken: true }),
+    ).resolves.toEqual({ ...loginAccess, projectId: 1 });
+  });
+
+  it("uses the configured tokens when nobody is logged in", async () => {
+    const auth = new RollbarAuth(projectTokens, {
+      oauth: source(async () => null),
+    });
+
+    await expect(auth.resolveAuthContext("frontend")).resolves.toEqual({
+      token: "frontend-token",
+      tokenType: "project",
+      apiBase: configuredApiBase,
+    });
+    await expect(auth.resolveUserAuthContext()).rejects.toThrow(
+      /requires a user-scoped account token/,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("fails rather than falling back when the login can't be used", async () => {
+    const auth = new RollbarAuth(projectTokens, {
+      oauth: source(async () => {
+        throw new Error("The Rollbar login has ended");
+      }),
+    });
+
+    await expect(auth.resolveAuthContext("backend")).rejects.toThrow(
+      "The Rollbar login has ended",
+    );
+    await expect(auth.getAccountModeInfo()).rejects.toThrow(
+      "The Rollbar login has ended",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reports account mode with the login's access", async () => {
+    fetchMock.mockResolvedValueOnce(projects("backend"));
+    const auth = new RollbarAuth(projectTokens, {
+      oauth: source(async () => loginAccess),
+    });
+
+    await expect(auth.getAccountModeInfo()).resolves.toEqual({
+      active: true,
+      access: loginAccess,
+      enabledProjectCount: 1,
+    });
+  });
+
+  it("doesn't count the configured project tokens a login ignores", async () => {
+    fetchMock.mockResolvedValueOnce(projects("backend"));
+    const auth = new RollbarAuth(projectTokens, {
+      oauth: source(async () => loginAccess),
+    });
+
+    await expect(auth.reachesSeveralProjects()).resolves.toBe(false);
+  });
+
+  it("takes any project in the project param when built while logged in", () => {
+    const loggedIn = new RollbarAuth(projectTokens, {
+      oauth: source(async () => loginAccess),
+      loggedIn: true,
+    });
+    const loggedOut = new RollbarAuth(projectTokens, {
+      oauth: source(async () => null),
+      loggedIn: false,
+    });
+
+    expect(loggedIn.hasAccountToken).toBe(true);
+    expect(loggedOut.hasAccountToken).toBe(false);
+    // Configured tokens stay available for when the login ends.
+    expect(loggedIn.projects).toEqual(projectTokens.projects);
+  });
+
+  it("scopes a multi-project query to the login's projects", async () => {
+    fetchMock.mockResolvedValueOnce(projects("backend", "frontend"));
+    const auth = new RollbarAuth(projectTokens, {
+      oauth: source(async () => loginAccess),
+    });
+
+    await expect(
+      auth.resolveProjectScope(["backend", "frontend"]),
+    ).resolves.toEqual({ ...loginAccess, projectIds: [1, 2] });
+  });
+});

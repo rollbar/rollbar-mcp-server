@@ -82,17 +82,7 @@ export function registerGetReplayTool(
       const auth = await rollbarAuth.resolveAuthContext(project);
 
       if (deliveryMode === "resource") {
-        const accountMode = await rollbarAuth.getAccountModeInfo();
-        // In a hybrid config (account token + explicit project tokens), each
-        // explicit project entry is an additional addressable project beyond
-        // whatever the account token itself can reach, so it must count
-        // toward the single-project check too.
-        const tooManyProjects = accountMode.active
-          ? (accountMode.enabledProjectCount ?? 0) +
-              rollbarAuth.projects.length >
-            1
-          : rollbarAuth.projects.length > 1;
-        if (tooManyProjects) {
+        if (await rollbarAuth.reachesSeveralProjects()) {
           throw new Error(
             'delivery="resource" is not supported when multiple projects are configured. Use delivery="file" and specify the project parameter instead.',
           );

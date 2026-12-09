@@ -1,6 +1,6 @@
 import type { ApiAccess } from "../auth.js";
 import { RollbarApiResponse } from "../types/index.js";
-import { authHeaders } from "./api.js";
+import { sendWithAccess } from "./api.js";
 
 export interface RollbarProject {
   id: number;
@@ -25,11 +25,8 @@ function cacheKey(access: ApiAccess): string {
 }
 
 async function fetchProjects(access: ApiAccess): Promise<RollbarProject[]> {
-  const response = await fetch(`${access.apiBase}/projects`, {
-    headers: {
-      ...authHeaders(access),
-      Accept: "application/json",
-    },
+  const response = await sendWithAccess(`${access.apiBase}/projects`, access, {
+    headers: { Accept: "application/json" },
   });
 
   if (!response.ok) {

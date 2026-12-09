@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ResourceTemplate } from '@modelcontextprotocol/server';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { mockSuccessfulReplayResponse } from '../../fixtures/rollbar-responses.js';
-import type { RollbarAuth } from '../../../src/auth.js';
+// The fakes use RollbarAuth's own several-projects check, over their mocked
+// account mode and projects.
+import { RollbarAuth } from '../../../src/auth.js';
 
 vi.mock('../../../src/utils/api.js', () => ({
   makeRollbarRequest: vi.fn()
@@ -28,6 +30,7 @@ const rollbarAuth = {
     apiBase: 'https://api.rollbar.com/api/1',
   })),
   getAccountModeInfo: vi.fn(async () => ({ active: false })),
+  reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
 } as unknown as RollbarAuth;
 
 let makeRollbarRequestMock: any;
@@ -168,6 +171,7 @@ describe('read replay resource handler', () => {
       resolveProject: vi.fn(),
       resolveAuthContext: vi.fn(),
       getAccountModeInfo: vi.fn(async () => ({ active: false })),
+      reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
     } as unknown as RollbarAuth;
     const replayMod = await import('../../../src/resources/replay-resource.js');
     let multiProjectReadCallback: typeof readCallback;
@@ -215,6 +219,7 @@ describe('read replay resource handler', () => {
         },
         enabledProjectCount: 1,
       })),
+      reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
     } as unknown as RollbarAuth;
 
     const replayMod = await import('../../../src/resources/replay-resource.js');
@@ -254,6 +259,7 @@ describe('read replay resource handler', () => {
         },
         enabledProjectCount: 1,
       })),
+      reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
     } as unknown as RollbarAuth;
 
     const { makeRollbarRequest } = await import('../../../src/utils/api.js');
@@ -305,6 +311,7 @@ describe('read replay resource handler', () => {
           apiBase: 'https://api.rollbar.com/api/1',
         },
       })),
+      reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
     } as unknown as RollbarAuth;
 
     const { makeRollbarRequest } = await import('../../../src/utils/api.js');
@@ -348,6 +355,7 @@ describe('read replay resource handler', () => {
         },
         enabledProjectCount: 2,
       })),
+      reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
     } as unknown as RollbarAuth;
 
     const { makeRollbarRequest } = await import('../../../src/utils/api.js');

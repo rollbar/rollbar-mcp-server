@@ -1,6 +1,9 @@
 // Which token a tool call uses. Each MCP server instance gets its own
 // RollbarAuth, built from the credentials it serves, so nothing here reads
 // the environment or the config file, and importing it does nothing.
+//
+// An OAuth access token, when there is one, is used for every call, in place
+// of any configured token: one credential per request.
 
 import { authHeaders } from "./utils/api.js";
 import { getProjects, resolveProjectId } from "./utils/projects-cache.js";
@@ -11,13 +14,39 @@ export interface ProjectConfig {
   apiBase: string;
 }
 
-export type AuthTokenType = "project" | "account" | "user";
+// An OAuth access token is sent as `Authorization: Bearer`, the others as
+// X-Rollbar-Access-Token.
+export type AuthTokenType = "project" | "account" | "user" | "oauth";
 
 /** A token, what kind of token it is, and the API it's sent to. */
 export interface ApiAccess {
   token: string;
   tokenType: AuthTokenType;
   apiBase: string;
+  /**
+   * A new token for one the API has just refused (401). Only a stored login
+   * can get one; the request is then retried once.
+   */
+  renew?: (rejected: string) => Promise<string>;
+}
+
+/** Where an OAuth access token comes from: the stored login. */
+export interface OAuthSource {
+  /**
+   * The access to call the API with, or null when there's no login. Throws
+   * when there is a login that can't be used, so the call fails instead of
+   * quietly using a configured token.
+   */
+  access(): Promise<ApiAccess | null>;
+}
+
+export interface RollbarAuthOptions {
+  oauth?: OAuthSource;
+  /**
+   * Whether `oauth` had a login when the server was built. A login reaches
+   * the whole account, so the `project` param then takes any project.
+   */
+  loggedIn?: boolean;
 }
 
 export interface AuthContext extends ApiAccess {
@@ -99,12 +128,15 @@ export class RollbarAuth {
 
   /**
    * Whether an explicit account or user token (env var or config file key)
-   * is configured. Used by buildProjectParam() to decide the `project`
-   * param's schema — a hybrid config (explicit project tokens + an account
-   * token) must not restrict `project` to just the explicitly-listed names,
-   * since the account token can also reach any other project on the account.
+   * is configured, or there was a login when the server was built. Used by
+   * buildProjectParam() to decide the `project` param's schema — a hybrid
+   * config (explicit project tokens + an account token) must not restrict
+   * `project` to just the explicitly-listed names, since the account token
+   * can also reach any other project on the account.
    */
   readonly hasAccountToken: boolean;
+
+  private readonly oauth?: OAuthSource;
 
   private readonly accountAuth?: {
     token: string;
@@ -120,14 +152,16 @@ export class RollbarAuth {
   // probed twice.
   private probePromise?: Promise<ProbeResult>;
 
-  constructor(credentials: Credentials) {
+  constructor(credentials: Credentials, options: RollbarAuthOptions = {}) {
     this.projects = credentials.userToken ? [] : credentials.projects;
     this.accountAuth = credentials.userToken
       ? { token: credentials.userToken, tokenType: "user" }
       : credentials.accountToken
         ? { token: credentials.accountToken, tokenType: "account" }
         : undefined;
-    this.hasAccountToken = Boolean(this.accountAuth);
+    this.hasAccountToken =
+      Boolean(this.accountAuth) || Boolean(options.loggedIn);
+    this.oauth = options.oauth;
     this.apiBase = credentials.apiBase;
     this.isLegacyEnvToken = credentials.isLegacyEnvToken ?? false;
   }
@@ -182,17 +216,25 @@ export class RollbarAuth {
   }
 
   /** Resolve connected-user credentials for account endpoints without project discovery. */
-  resolveUserAuthContext(
+  async resolveUserAuthContext(
     scope: "read" | "write" = "write",
   ): Promise<AuthContext> {
+    // A login acts as its user, like a user token.
+    const oauth = await this.oauthAccess();
+    if (oauth) {
+      return oauth;
+    }
     if (this.accountAuth?.tokenType !== "user") {
-      return Promise.reject(
-        new Error(
-          `This operation requires a user-scoped account token. Set userToken in .rollbar-mcp.json or ROLLBAR_USER_ACCESS_TOKEN with ${scope} scope${scope === "write" ? " (and read scope for tools that resolve a project)" : ""}.`,
-        ),
+      throw new Error(
+        `This operation requires a user-scoped account token. Set userToken in .rollbar-mcp.json or ROLLBAR_USER_ACCESS_TOKEN with ${scope} scope${scope === "write" ? " (and read scope for tools that resolve a project)" : ""}.`,
       );
     }
-    return Promise.resolve({ ...this.accountAuth, apiBase: this.apiBase });
+    return { ...this.accountAuth, apiBase: this.apiBase };
+  }
+
+  /** The login's access, or null when there's none. */
+  private async oauthAccess(): Promise<ApiAccess | null> {
+    return this.oauth ? this.oauth.access() : null;
   }
 
   /**
@@ -202,6 +244,8 @@ export class RollbarAuth {
    * support should use this instead.
    *
    * Precedence:
+   *   A login, when there is one, is used for every project: configured
+   *   tokens are ignored, so one request never carries two credentials.
    *   User mode always uses the connected user's credentials, even when
    *   project tokens are also configured. An account token and a user token
    *   cannot coexist.
@@ -217,6 +261,12 @@ export class RollbarAuth {
     project: string | undefined,
     options: { requireUserToken?: boolean } = {},
   ): Promise<AuthContext> {
+    const oauth = await this.oauthAccess();
+    if (oauth) {
+      const projectId = await resolveProjectId(oauth, project);
+      return { ...oauth, projectId };
+    }
+
     if (options.requireUserToken) await this.resolveUserAuthContext();
 
     // (a) Selectable project tokens take precedence for a matching name.
@@ -282,6 +332,16 @@ export class RollbarAuth {
    * list-projects, the replay resource's single-vs-multi-project guard).
    */
   async getAccountModeInfo(): Promise<AccountModeInfo> {
+    const oauth = await this.oauthAccess();
+    if (oauth) {
+      const projects = await getProjects(oauth);
+      return {
+        active: true,
+        access: oauth,
+        enabledProjectCount: projects.length,
+      };
+    }
+
     if (this.accountAuth) {
       const access = { ...this.accountAuth, apiBase: this.apiBase };
       const projects = await getProjects(access);
@@ -307,6 +367,27 @@ export class RollbarAuth {
     }
 
     return { active: false };
+  }
+
+  /**
+   * Whether leaving out `project` could mean more than one project: the
+   * replay resource and get-replay's resource delivery have no `project`
+   * param to choose with.
+   */
+  async reachesSeveralProjects(): Promise<boolean> {
+    const accountMode = await this.getAccountModeInfo();
+    if (!accountMode.active) {
+      return this.projects.length > 1;
+    }
+    // A login ignores the configured project tokens.
+    if (accountMode.access?.tokenType === "oauth") {
+      return (accountMode.enabledProjectCount ?? 0) > 1;
+    }
+    // In a hybrid config (account token + explicit project tokens), each
+    // explicit project entry is an additional addressable project beyond
+    // whatever the account token itself can reach, so it must count toward
+    // the single-project check too.
+    return (accountMode.enabledProjectCount ?? 0) + this.projects.length > 1;
   }
 
   /**
@@ -338,9 +419,12 @@ export class RollbarAuth {
     const { active, access } = await this.getAccountModeInfo();
     if (!active || access === undefined) {
       if (requested === undefined) {
-        const { token, tokenType, apiBase } =
+        const { projectId, ...single } =
           await this.resolveAuthContext(undefined);
-        return { token, tokenType, apiBase };
+        return {
+          ...single,
+          projectIds: projectId === undefined ? undefined : [projectId],
+        };
       }
       throw new Error(
         "Querying several projects at once requires an account or user token. A project token only reaches its own project.",

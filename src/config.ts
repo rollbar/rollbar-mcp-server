@@ -8,7 +8,7 @@ import packageJson from "../package.json" with { type: "json" };
 import { z } from "zod";
 import type { Credentials, ProjectConfig } from "./auth.js";
 
-const DEFAULT_ROLLBAR_API_BASE = "https://api.rollbar.com/api/1";
+export const DEFAULT_ROLLBAR_API_BASE = "https://api.rollbar.com/api/1";
 
 const HttpUrlSchema = z
   .string()
@@ -165,7 +165,7 @@ function loadProjectsFromFile(filePath: string): LoadedFileConfig | null {
   );
 }
 
-function exitWithError(message: string): never {
+export function exitWithError(message: string): never {
   console.error(message);
   process.exit(1);
   return undefined as never;
@@ -191,10 +191,10 @@ function resolveAccountCredentials(
 /**
  * The configured tokens, from the first of: ROLLBAR_CONFIG_FILE,
  * .rollbar-mcp.json in the working directory, ~/.rollbar-mcp.json, and the
- * ROLLBAR_*_TOKEN environment variables. Exits the process when there's
- * none, or the config is invalid.
+ * ROLLBAR_*_TOKEN environment variables. Null when there's none; exits the
+ * process when the config is invalid.
  */
-export function loadConfig(): Credentials {
+export function loadConfig(): Credentials | null {
   // 1. ROLLBAR_CONFIG_FILE env var
   const configFileEnv = process.env.ROLLBAR_CONFIG_FILE?.trim();
   if (configFileEnv) {
@@ -292,9 +292,7 @@ export function loadConfig(): Credentials {
     };
   }
 
-  return exitWithError(
-    "Error: No Rollbar configuration found. Set ROLLBAR_USER_ACCESS_TOKEN, ROLLBAR_ACCESS_TOKEN or ROLLBAR_ACCOUNT_ACCESS_TOKEN, or create .rollbar-mcp.json (in cwd or home), or set ROLLBAR_CONFIG_FILE.",
-  );
+  return null;
 }
 
 export function getUserAgent(toolName: string): string {

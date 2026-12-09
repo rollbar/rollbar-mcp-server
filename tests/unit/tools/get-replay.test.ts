@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { mockSuccessfulReplayResponse, mockErrorResponse } from '../../fixtures/rollbar-responses.js';
 import { buildReplayResourceUri } from '../../../src/resources/index.js';
-import type { RollbarAuth } from '../../../src/auth.js';
+// The fakes use RollbarAuth's own several-projects check, over their mocked
+// account mode and projects.
+import { RollbarAuth } from '../../../src/auth.js';
 
 const mkdirMock = vi.fn();
 const writeFileMock = vi.fn();
@@ -38,6 +40,7 @@ const rollbarAuth = {
     apiBase: 'https://api.rollbar.com/api/1',
   })),
   getAccountModeInfo: vi.fn(async () => ({ active: false })),
+  reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
 } as unknown as RollbarAuth;
 
 describe('get-replay tool', () => {
@@ -268,6 +271,7 @@ describe('get-replay tool', () => {
         apiBase: 'https://api.rollbar.com/api/1',
       })),
       getAccountModeInfo: vi.fn(async () => ({ active: false })),
+      reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
     } as unknown as RollbarAuth;
 
     makeRollbarRequestMock.mockResolvedValueOnce(mockSuccessfulReplayResponse);
@@ -318,6 +322,7 @@ describe('get-replay tool', () => {
         },
         enabledProjectCount: 2,
       })),
+      reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
     } as unknown as RollbarAuth;
 
     let localToolHandler: any;
@@ -361,6 +366,7 @@ describe('get-replay tool', () => {
         },
         enabledProjectCount: 1,
       })),
+      reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
     } as unknown as RollbarAuth;
 
     makeRollbarRequestMock.mockResolvedValueOnce(mockSuccessfulReplayResponse);
@@ -402,6 +408,7 @@ describe('get-replay tool', () => {
         apiBase: 'https://api.rollbar.com/api/1',
       })),
       getAccountModeInfo: vi.fn(async () => ({ active: false })),
+      reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
     } as unknown as RollbarAuth;
 
     makeRollbarRequestMock.mockResolvedValueOnce(mockSuccessfulReplayResponse);

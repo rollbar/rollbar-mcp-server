@@ -1,11 +1,52 @@
 import type { ApiAccess } from "../auth.js";
 import { getUserAgent } from "../config.js";
 
-/** The header that carries a token to the API. */
+type RequestAccess = Pick<ApiAccess, "token" | "tokenType" | "renew">;
+
+/**
+ * The header that carries a token to the API. A request carries exactly one:
+ * an OAuth access token never goes in X-Rollbar-Access-Token, where the API
+ * would take it for an API token.
+ */
 export function authHeaders(
   access: Pick<ApiAccess, "token" | "tokenType">,
 ): Record<string, string> {
-  return { "X-Rollbar-Access-Token": access.token };
+  return access.tokenType === "oauth"
+    ? { Authorization: `Bearer ${access.token}` }
+    : { "X-Rollbar-Access-Token": access.token };
+}
+
+/**
+ * Sends a request with `access`'s token. When the API refuses a stored
+ * login's token (401), the login is refreshed and the request sent once
+ * more: a 401 means the API didn't act on it, so even a POST is safe to
+ * repeat. An ended login throws, telling the user to log in again.
+ */
+export async function sendWithAccess(
+  url: string,
+  access: RequestAccess,
+  init: Omit<RequestInit, "headers"> & {
+    headers?: Record<string, string>;
+  } = {},
+): Promise<Response> {
+  const send = (token: string) =>
+    fetch(url, {
+      ...init,
+      headers: {
+        ...init.headers,
+        ...authHeaders({ token, tokenType: access.tokenType }),
+      },
+    });
+  const response = await send(access.token);
+  if (response.status !== 401 || !access.renew) {
+    return response;
+  }
+  const renewed = await access.renew(access.token);
+  if (renewed === access.token) {
+    return response;
+  }
+  await response.body?.cancel();
+  return send(renewed);
 }
 
 // Builds a short, actionable hint appended to 401/403 error messages,
@@ -16,8 +57,15 @@ function buildAuthErrorHint(
   status: number,
   url: string,
   toolName: string,
+  tokenType: ApiAccess["tokenType"],
 ): string {
   const isProjectsEndpoint = /\/projects(\?|$)/.test(url);
+
+  if (tokenType === "oauth") {
+    return status === 401
+      ? "Rollbar refused the OAuth access token. Log in to Rollbar again."
+      : "The logged-in Rollbar user doesn't have permission for this in the account chosen at login, or the login lacks the scope it needs (read for reading, write for changes).";
+  }
 
   if (status === 403 && isProjectsEndpoint) {
     return "Project discovery requires an account or user token with read scope and access to the account. Configure accountToken / ROLLBAR_ACCOUNT_ACCESS_TOKEN or userToken / ROLLBAR_USER_ACCESS_TOKEN; project tokens cannot list account projects.";
@@ -59,19 +107,16 @@ function buildAuthErrorHint(
 export async function makeRollbarRequest<T>(
   url: string,
   toolName: string,
-  access: Pick<ApiAccess, "token" | "tokenType">,
-  options?: RequestInit,
+  access: RequestAccess,
+  options?: Omit<RequestInit, "headers"> & { headers?: Record<string, string> },
 ): Promise<T> {
-  const headers = {
-    "User-Agent": getUserAgent(toolName),
-    ...authHeaders(access),
-    Accept: "application/json",
-    ...options?.headers,
-  };
-
-  const response = await fetch(url, {
+  const response = await sendWithAccess(url, access, {
     ...options,
-    headers,
+    headers: {
+      "User-Agent": getUserAgent(toolName),
+      Accept: "application/json",
+      ...options?.headers,
+    },
   });
 
   if (!response.ok) {
@@ -93,7 +138,12 @@ export async function makeRollbarRequest<T>(
     }
 
     if (response.status === 401 || response.status === 403) {
-      const hint = buildAuthErrorHint(response.status, url, toolName);
+      const hint = buildAuthErrorHint(
+        response.status,
+        url,
+        toolName,
+        access.tokenType,
+      );
       if (hint) {
         errorMessage += ` (${hint})`;
       }

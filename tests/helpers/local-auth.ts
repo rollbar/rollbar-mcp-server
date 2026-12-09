@@ -2,18 +2,26 @@
 // the test has set up. Import it after vi.resetModules() so the config is
 // read fresh.
 
-import type { Credentials } from "../../src/auth.js";
+import type { LocalLogin } from "../../src/local-auth.js";
 
-export async function loadLocalAuth() {
-  const { loadConfig } = await import("../../src/config.js");
-  const { RollbarAuth } = await import("../../src/auth.js");
-  // loadConfig() exits on a missing or invalid config. Tests mock
+const noLogin: LocalLogin = {
+  exists: async () => false,
+  access: async () => null,
+};
+
+export async function loadLocalAuth(options: { login?: LocalLogin } = {}) {
+  const { loadLocalCredentials, createLocalAuth } = await import(
+    "../../src/local-auth.js"
+  );
+  // Never the developer's own stored login.
+  const login = options.login ?? noLogin;
+  // loadLocalCredentials() exits on a missing or invalid config. Tests mock
   // process.exit, so it then returns undefined.
-  const credentials: Credentials = loadConfig() ?? {
-    projects: [],
-    apiBase: "https://api.rollbar.com/api/1",
+  const local = (await loadLocalCredentials(login)) ?? {
+    credentials: { projects: [], apiBase: "https://api.rollbar.com/api/1" },
+    login,
   };
-  const auth = new RollbarAuth(credentials);
+  const auth = await createLocalAuth(local);
   return {
     auth,
     PROJECTS: auth.projects,
