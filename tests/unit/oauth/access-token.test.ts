@@ -162,6 +162,36 @@ describe("AccessTokenSource", () => {
     expect(bodyOf(fetchFn.mock.calls[0])).toMatchObject({ refresh_token: "refresh-5" });
   });
 
+  it("finds no login when another process logs out while it waits to refresh", async () => {
+    await store.write({ ...stored, accessTokenExpiresAt: NOW - 1 });
+    const fetchFn = rotatingTokenEndpoint();
+    let waiting: Promise<string | null> | undefined;
+    // Another process holds the lock, and logs out while this one waits.
+    await store.withLock(async () => {
+      waiting = source(fetchFn).getIfLoggedIn();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await store.delete();
+    });
+    // So the caller goes on with the configured token, if there is one.
+    await expect(waiting).resolves.toBeNull();
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it("says to log in when another process logs out while a refused token waits to be renewed", async () => {
+    const fetchFn = rotatingTokenEndpoint();
+    await store.write(stored);
+    let waiting: Promise<string> | undefined;
+    await store.withLock(async () => {
+      waiting = source(fetchFn).get("access-1");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await store.delete();
+    });
+    await expect(waiting).rejects.toThrow(
+      'Not logged in to Rollbar. Run "npx -y @rollbar/mcp-server login" to log in.',
+    );
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
   describe("when another process may have taken over", () => {
     beforeEach(async () => {
       await store.write({ ...stored, accessTokenExpiresAt: NOW - 1 });
