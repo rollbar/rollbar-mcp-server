@@ -45,7 +45,13 @@ export async function sendWithAccess(
   if (response.status !== 401 || !access.renew) {
     return response;
   }
-  const renewed = await access.renew(access.token);
+  let renewed: string;
+  try {
+    renewed = await access.renew(access.token);
+  } catch (error) {
+    await response.body?.cancel();
+    throw error;
+  }
   if (renewed === access.token) {
     return response;
   }

@@ -65,6 +65,25 @@ export class AccessTokenSource {
     if (this.isUsable(stored, rejected)) {
       return stored.accessToken;
     }
+    return this.refreshHoldingLock(rejected);
+  }
+
+  /**
+   * Like get(), but null when nobody is logged in, so a caller that goes on
+   * without a login reads the file only once.
+   */
+  async getIfLoggedIn(): Promise<string | null> {
+    const stored = await this.readIfAny();
+    if (stored === null) {
+      return null;
+    }
+    if (this.isUsable(stored, undefined)) {
+      return stored.accessToken;
+    }
+    return this.refreshHoldingLock(undefined);
+  }
+
+  private refreshHoldingLock(rejected: string | undefined): Promise<string> {
     return this.store.withLock(async (signal) => {
       // Another process may have refreshed while this one waited.
       const current = await this.read();
@@ -82,15 +101,18 @@ export class AccessTokenSource {
     );
   }
 
-  private async read(): Promise<StoredLogin> {
-    let login: StoredLogin | null;
+  private async readIfAny(): Promise<StoredLogin | null> {
     try {
-      login = await this.store.read();
+      return await this.store.read();
     } catch (error) {
       throw new LoginRequiredError(
         error instanceof Error ? error.message : String(error),
       );
     }
+  }
+
+  private async read(): Promise<StoredLogin> {
+    const login = await this.readIfAny();
     if (!login) {
       throw new LoginRequiredError("Not logged in to Rollbar.");
     }

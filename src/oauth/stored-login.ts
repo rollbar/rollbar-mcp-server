@@ -43,11 +43,12 @@ export class StoredLogin {
    * the next call finds none.
    */
   async access(): Promise<ApiAccess | null> {
-    if (!(await this.exists())) {
+    const token = await this.tokens.getIfLoggedIn();
+    if (token === null) {
       return null;
     }
     return {
-      token: await this.tokens.get(),
+      token,
       tokenType: "oauth",
       apiBase: this.apiBase,
       renew: (rejected) => this.tokens.get(rejected),

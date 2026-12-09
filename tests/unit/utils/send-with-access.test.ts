@@ -101,8 +101,11 @@ describe("sendWithAccess", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("fails with the renewal's error, such as a login that has ended", async () => {
-    fetchMock.mockResolvedValueOnce(response(401));
+  it("fails with the renewal's error, such as a login that has ended, and lets go of the 401's body", async () => {
+    const cancel = vi.fn();
+    fetchMock.mockResolvedValueOnce(
+      new Response(new ReadableStream({ cancel }), { status: 401 }),
+    );
     const renew = vi.fn(async () => {
       throw new Error("The Rollbar login has ended");
     });
@@ -111,6 +114,7 @@ describe("sendWithAccess", () => {
       sendWithAccess(url, { token: "jwt-1", tokenType: "oauth", renew }),
     ).rejects.toThrow("The Rollbar login has ended");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(cancel).toHaveBeenCalled();
   });
 
   it("doesn't renew after other errors", async () => {

@@ -69,6 +69,16 @@ describe("StoredLogin", () => {
     });
   });
 
+  it("reads the login file once for a token that's still fresh", async () => {
+    const { store, login: loggedIn } = login();
+    await store.write(stored);
+    const read = vi.spyOn(store, "read");
+
+    await loggedIn.access();
+
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it("sends a login to another Rollbar only to that Rollbar's API", async () => {
     const env = {
       ROLLBAR_OAUTH_ISSUER: "http://localhost:8080",
