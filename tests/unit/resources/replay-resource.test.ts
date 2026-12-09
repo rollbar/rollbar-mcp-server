@@ -173,6 +173,25 @@ describe('read replay resource handler', () => {
     expect(result.contents[0].text).toBe(JSON.stringify({ cached: true }));
   });
 
+  it('drops expired replays when another is cached, even ones never read again', () => {
+    vi.useFakeTimers();
+    try {
+      replayModule.cacheReplayData(
+        'rollbar://replay/production/s/old',
+        { ...testAccess, token: 'replaced-token' },
+        { old: true },
+      );
+      vi.advanceTimersByTime(5 * 60 * 1000 + 1);
+
+      replayModule.cacheReplayData(replayUri, testAccess, { fresh: true });
+
+      // Everything cached before, by this test or others, has expired.
+      expect(replayModule.__replayCacheSizeForTests()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("never serves a replay cached for another caller's token", async () => {
     // A replay no other test has cached.
     const otherReplayId = 'replay-for-another-caller';

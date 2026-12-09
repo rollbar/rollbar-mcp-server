@@ -74,10 +74,24 @@ export function buildReplayResourceUri(
 }
 
 export function cacheReplayData(uri: string, access: ApiAccess, data: unknown) {
+  const now = Date.now();
+  // An entry is otherwise only dropped when it's read after it expires, and
+  // one kept under a token that's since been replaced (a login's access
+  // token changes every 15 minutes) is never read again.
+  for (const [key, entry] of replayCache) {
+    if (entry.expiresAt < now) {
+      replayCache.delete(key);
+    }
+  }
   replayCache.set(replayCacheKey(uri, access), {
     data,
-    expiresAt: Date.now() + CACHE_TTL_MS,
+    expiresAt: now + CACHE_TTL_MS,
   });
+}
+
+/** Test-only: how many replays are cached. */
+export function __replayCacheSizeForTests(): number {
+  return replayCache.size;
 }
 
 function getCachedReplayData(uri: string, access: ApiAccess) {
