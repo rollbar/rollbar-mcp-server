@@ -1,12 +1,16 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { PROJECTS, getAccountModeInfo } from "../config.js";
 import { getProjects } from "../utils/projects-cache.js";
 
 export function registerListProjectsTool(server: McpServer) {
-  server.tool(
+  server.registerTool(
     "list-projects",
-    "List configured Rollbar projects available to this MCP server",
-    {},
+    {
+      description:
+        "List configured Rollbar projects available to this MCP server",
+      inputSchema: z.object({}),
+    },
     async () => {
       const accountMode = await getAccountModeInfo();
 

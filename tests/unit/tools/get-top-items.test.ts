@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer } from '@modelcontextprotocol/server';
 import { registerGetTopItemsTool } from '../../../src/tools/get-top-items.js';
 import { mockSuccessfulTopItemsResponse, mockErrorResponse } from '../../fixtures/rollbar-responses.js';
 
@@ -40,7 +40,7 @@ describe('get-top-items tool', () => {
     makeRollbarRequestMock = makeRollbarRequest as any;
     
     server = {
-      tool: vi.fn((name, description, schema, handler) => {
+      registerTool: vi.fn((name, config, handler) => {
         toolHandler = handler;
       })
     } as any;
@@ -53,12 +53,16 @@ describe('get-top-items tool', () => {
   });
 
   it('should register the tool with correct parameters', () => {
-    expect(server.tool).toHaveBeenCalledWith(
+    expect(server.registerTool).toHaveBeenCalledWith(
       'get-top-items',
-      'Get list of top items in the Rollbar project',
       expect.objectContaining({
-        environment: expect.any(Object),
-        project: expect.any(Object),
+        description: 'Get list of top items in the Rollbar project',
+        inputSchema: expect.objectContaining({
+          shape: expect.objectContaining({
+            environment: expect.any(Object),
+            project: expect.any(Object),
+          }),
+        }),
       }),
       expect.any(Function)
     );
@@ -118,8 +122,8 @@ describe('get-top-items tool', () => {
   });
 
   it('should validate environment parameter with Zod schema', () => {
-    const schemaCall = (server.tool as any).mock.calls[0];
-    const schema = schemaCall[2];
+    const schemaCall = (server.registerTool as any).mock.calls[0];
+    const schema = schemaCall[1].inputSchema.shape;
     
     // Test coercion and default value
     expect(schema.environment.parse('staging')).toBe('staging');

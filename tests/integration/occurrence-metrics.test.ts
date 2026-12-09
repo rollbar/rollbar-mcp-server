@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { McpServer } from "@modelcontextprotocol/server";
 
 // Exercise the real MCP schemas, handler, auth, and HTTP client. Only the
 // configuration files and external Rollbar responses are replaced.
@@ -109,12 +107,10 @@ describe("get-metrics on the occurrences table over MCP", () => {
   }
 
   async function call(args: Record<string, unknown>) {
-    const result = CallToolResultSchema.parse(
-      await client.callTool({
-        name: "get-metrics",
-        arguments: { table: "occurrences", ...args },
-      }),
-    );
+    const result = await client.callTool({
+      name: "get-metrics",
+      arguments: { table: "occurrences", ...args },
+    });
     const text = result.content.find((entry) => entry.type === "text")?.text;
     expect(typeof text).toBe("string");
     return { isError: result.isError, text: text as string };

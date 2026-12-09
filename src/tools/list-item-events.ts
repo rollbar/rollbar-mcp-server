@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { resolveAuthContext } from "../config.js";
 import {
   ITEM_EVENT_TYPES,
@@ -22,7 +22,7 @@ export function registerListItemEventsTool(server: McpServer) {
     {
       description:
         "List an item's history, oldest first, including system events. Requires read scope and project view permission. Omit type for all available event types. Resolve notes are in item_status_history.comment, not item_comment. This lists history, not error occurrences.",
-      inputSchema: {
+      inputSchema: z.object({
         ...itemSelectorParams,
         project: buildProjectParam(),
         type: z
@@ -48,7 +48,7 @@ export function registerListItemEventsTool(server: McpServer) {
           .describe(
             "Events per page (default 20, max 5000). Lower this for smaller responses; events are never dropped or truncated.",
           ),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ item_id, counter, project, type, page, limit }) => {

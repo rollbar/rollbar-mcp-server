@@ -1,8 +1,8 @@
-import { ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { ResourceTemplate } from "@modelcontextprotocol/server";
 import type {
   McpServer,
   ReadResourceTemplateCallback,
-} from "@modelcontextprotocol/sdk/server/mcp.js";
+} from "@modelcontextprotocol/server";
 import {
   PROJECTS,
   AuthContext,
@@ -179,7 +179,7 @@ export function registerReplayResource(server: McpServer) {
     list: () => ({ resources: [] }),
   });
 
-  server.resource(
+  server.registerResource(
     REPLAY_RESOURCE_NAME,
     template,
     {

@@ -6,9 +6,11 @@
 // refresh only ever spends the refresh token in the file, read and replaced
 // while holding the file's lock, and never one held in memory.
 
-import { refreshAuthorization } from "@modelcontextprotocol/sdk/client/auth.js";
-import { OAuthError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
-import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
+import {
+  OAuthError,
+  refreshAuthorization,
+  type FetchLike,
+} from "@modelcontextprotocol/client";
 import {
   accessTokenExpiry,
   buildMetadata,
@@ -142,7 +144,7 @@ export class AccessTokenSource {
           }),
       });
     } catch (error) {
-      if (error instanceof OAuthError && error.errorCode === "invalid_grant") {
+      if (error instanceof OAuthError && error.code === "invalid_grant") {
         // The login has expired, been revoked, or had its refresh token used
         // twice. It can never work again.
         await this.checkUnchanged(login, signal);
@@ -153,7 +155,7 @@ export class AccessTokenSource {
       }
       if (error instanceof OAuthError) {
         throw new Error(
-          `Rollbar refused to refresh the login: ${error.errorCode}${error.message ? ` (${printable(error.message)})` : ""}.`,
+          `Rollbar refused to refresh the login: ${error.code}${error.message ? ` (${printable(error.message)})` : ""}.`,
         );
       }
       throw new Error(

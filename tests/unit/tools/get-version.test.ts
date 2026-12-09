@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer } from '@modelcontextprotocol/server';
 import { registerGetVersionTool } from '../../../src/tools/get-version.js';
 import { mockSuccessfulVersionResponse, mockErrorResponse } from '../../fixtures/rollbar-responses.js';
 
@@ -40,7 +40,7 @@ describe('get-version tool', () => {
     makeRollbarRequestMock = makeRollbarRequest as any;
     
     server = {
-      tool: vi.fn((name, description, schema, handler) => {
+      registerTool: vi.fn((name, config, handler) => {
         toolHandler = handler;
       })
     } as any;
@@ -53,13 +53,17 @@ describe('get-version tool', () => {
   });
 
   it('should register the tool with correct parameters', () => {
-    expect(server.tool).toHaveBeenCalledWith(
+    expect(server.registerTool).toHaveBeenCalledWith(
       'get-version',
-      'Get version details for a Rollbar project',
       expect.objectContaining({
-        version: expect.any(Object),
-        environment: expect.any(Object),
-        project: expect.any(Object),
+        description: 'Get version details for a Rollbar project',
+        inputSchema: expect.objectContaining({
+          shape: expect.objectContaining({
+            version: expect.any(Object),
+            environment: expect.any(Object),
+            project: expect.any(Object),
+          }),
+        }),
       }),
       expect.any(Function)
     );
@@ -119,8 +123,8 @@ describe('get-version tool', () => {
   });
 
   it('should validate version parameter with Zod schema', () => {
-    const schemaCall = (server.tool as any).mock.calls[0];
-    const schema = schemaCall[2];
+    const schemaCall = (server.registerTool as any).mock.calls[0];
+    const schema = schemaCall[1].inputSchema.shape;
     
     // Test coercion for version
     expect(schema.version.parse('v1.2.3')).toBe('v1.2.3');
@@ -130,8 +134,8 @@ describe('get-version tool', () => {
   });
 
   it('should validate environment parameter with Zod schema', () => {
-    const schemaCall = (server.tool as any).mock.calls[0];
-    const schema = schemaCall[2];
+    const schemaCall = (server.registerTool as any).mock.calls[0];
+    const schema = schemaCall[1].inputSchema.shape;
     
     // Test coercion and default value for environment
     expect(schema.environment.parse('staging')).toBe('staging');

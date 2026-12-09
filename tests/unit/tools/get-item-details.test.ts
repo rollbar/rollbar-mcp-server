@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer } from '@modelcontextprotocol/server';
 import { registerGetItemDetailsTool } from '../../../src/tools/get-item-details.js';
 import { mockSuccessfulItemResponse, mockSuccessfulOccurrenceResponse, mockErrorResponse } from '../../fixtures/rollbar-responses.js';
 
@@ -59,7 +59,7 @@ describe('get-item-details tool', () => {
     makeRollbarRequestMock = makeRollbarRequest as any;
     
     server = {
-      tool: vi.fn((name, description, schema, handler) => {
+      registerTool: vi.fn((name, config, handler) => {
         toolHandler = handler;
       })
     } as any;
@@ -72,13 +72,17 @@ describe('get-item-details tool', () => {
   });
 
   it('should register the tool with correct parameters', () => {
-    expect(server.tool).toHaveBeenCalledWith(
+    expect(server.registerTool).toHaveBeenCalledWith(
       'get-item-details',
-      'Get item details for a Rollbar item',
       expect.objectContaining({
-        counter: expect.any(Object),
-        max_tokens: expect.any(Object),
-        project: expect.any(Object),
+        description: 'Get item details for a Rollbar item',
+        inputSchema: expect.objectContaining({
+          shape: expect.objectContaining({
+            counter: expect.any(Object),
+            max_tokens: expect.any(Object),
+            project: expect.any(Object),
+          }),
+        }),
       }),
       expect.any(Function)
     );
@@ -181,8 +185,8 @@ describe('get-item-details tool', () => {
   });
 
   it('should validate counter parameter with Zod schema', () => {
-    const schemaCall = (server.tool as any).mock.calls[0];
-    const schema = schemaCall[2];
+    const schemaCall = (server.registerTool as any).mock.calls[0];
+    const schema = schemaCall[1].inputSchema.shape;
     
     expect(() => schema.counter.parse(42)).not.toThrow();
     expect(() => schema.counter.parse(0)).not.toThrow();
@@ -361,8 +365,8 @@ describe('get-item-details tool', () => {
   });
 
   it('should validate max_tokens parameter with Zod schema', () => {
-    const schemaCall = (server.tool as any).mock.calls[0];
-    const schema = schemaCall[2];
+    const schemaCall = (server.registerTool as any).mock.calls[0];
+    const schema = schemaCall[1].inputSchema.shape;
     
     expect(() => schema.max_tokens.parse(25000)).not.toThrow();
     expect(() => schema.max_tokens.parse(1000)).not.toThrow();

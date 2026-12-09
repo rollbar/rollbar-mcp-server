@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { taskSessionIdSchema } from "../utils/agent-task-params.js";
 import { sendResolveFeedback } from "../utils/agent-tasks.js";
 
@@ -9,7 +9,7 @@ export function registerSendResolveFeedbackTool(server: McpServer) {
     {
       description:
         "Send feedback to refine an existing Resolve pull request. Requires a personal account token with write scope, collab permission on every project in the run, and AI features enabled. Starts a continuation on the same run and can consume credits. Returns the same task_session_id and a feedback_id; use get-agent-task-status to follow progress. Makes one non-idempotent write; do not automatically retry an uncertain result.",
-      inputSchema: {
+      inputSchema: z.object({
         task_session_id: taskSessionIdSchema.describe(
           "The existing Resolve run's task_session_id, not an RCA session, item or occurrence ID.",
         ),
@@ -20,7 +20,7 @@ export function registerSendResolveFeedbackTool(server: McpServer) {
           .describe(
             "Instructions for refining the Resolve pull request. Surrounding whitespace is trimmed; content must not be blank.",
           ),
-      },
+      }),
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,

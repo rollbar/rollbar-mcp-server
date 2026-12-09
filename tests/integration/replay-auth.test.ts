@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { McpServer } from "@modelcontextprotocol/server";
 
 // Keep config, project discovery, and both replay handlers real. Only the
 // local config file and external API are replaced.
@@ -114,9 +112,7 @@ describe("replay resource access with real authentication", () => {
         uri,
         text: JSON.stringify(replay),
       });
-      const result = CallToolResultSchema.parse(
-        await client.callTool({ name: "get-replay", arguments: replayArgs }),
-      );
+      const result = await client.callTool({ name: "get-replay", arguments: replayArgs });
       expect(result.isError).toBeFalsy();
       expect(result.content).toContainEqual(
         expect.objectContaining({ type: "resource_link", uri }),
@@ -149,12 +145,10 @@ describe("replay resource access with real authentication", () => {
       await expect(client.readResource({ uri })).rejects.toThrow(
         "Direct replay resource access is not supported when multiple projects are configured",
       );
-      const result = CallToolResultSchema.parse(
-        await client.callTool({
-          name: "get-replay",
-          arguments: { ...replayArgs, project: "456" },
-        }),
-      );
+      const result = await client.callTool({
+        name: "get-replay",
+        arguments: { ...replayArgs, project: "456" },
+      });
       expect(result.isError).toBe(true);
       expect(result.content).toContainEqual(
         expect.objectContaining({

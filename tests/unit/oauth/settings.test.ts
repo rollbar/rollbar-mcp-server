@@ -38,4 +38,24 @@ describe("getOAuthSettings", () => {
       );
     },
   );
+
+  // The SDK refuses to send a token request without TLS off loopback.
+  it.each(["http://rollbar.example", "http://10.0.0.5:8000"])(
+    "refuses a plain http issuer off loopback: %j",
+    (value) => {
+      expect(() => getOAuthSettings({ ROLLBAR_OAUTH_ISSUER: value })).toThrow(
+        `ROLLBAR_OAUTH_ISSUER must use https unless it's on localhost, got "${value}".`,
+      );
+    },
+  );
+
+  it.each([
+    "http://localhost:8080",
+    "http://127.0.0.1:8000",
+    "http://rollbar.localhost",
+  ])("accepts a plain http issuer on loopback: %j", (value) => {
+    expect(getOAuthSettings({ ROLLBAR_OAUTH_ISSUER: value }).issuer).toBe(
+      value,
+    );
+  });
 });

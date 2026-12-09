@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { McpServer } from "@modelcontextprotocol/server";
 
 // Exercise real registration, MCP validation, auth and HTTP/error handling.
 // Only configuration files and the external HTTP boundary are substituted.
@@ -66,9 +64,7 @@ describe("Resolve feedback over MCP", () => {
       content: "Cover retries.",
     },
   ) {
-    const result = CallToolResultSchema.parse(
-      await client.callTool({ name: toolName, arguments: args }),
-    );
+    const result = await client.callTool({ name: toolName, arguments: args });
     const text = result.content.find((entry) => entry.type === "text")?.text;
     expect(typeof text).toBe("string");
     return { isError: result.isError, text: text as string };

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { resolveAuthContext } from "../config.js";
 import { makeRollbarRequest } from "../utils/api.js";
 import { buildProjectParam } from "../utils/project-params.js";
@@ -34,42 +34,44 @@ const GROUP_STATUS_GROUP = 2;
 const MIN_MAX_TOKENS = 100;
 
 export function registerListOccurrencesTool(server: McpServer) {
-  server.tool(
+  server.registerTool(
     "list-occurrences",
-    "List occurrences (instances) for a Rollbar item by counter",
     {
-      counter: z.number().int().min(1).describe("Rollbar item counter"),
-      limit: z
-        .number()
-        .int()
-        .min(1)
-        .max(100)
-        .default(3)
-        .describe("Number of occurrences to return (default: 3, max: 100)"),
-      page: z
-        .number()
-        .int()
-        .min(1)
-        .default(1)
-        .describe("Page number for pagination (default: 1)"),
-      last_id: z
-        .number()
-        .int()
-        .min(1)
-        .optional()
-        .describe(
-          "id of the last occurrence from a previous page, for cursor-based pagination. Takes precedence over page when both are provided.",
-        ),
-      max_tokens: z
-        .number()
-        .int()
-        .min(MIN_MAX_TOKENS)
-        .optional()
-        .default(20000)
-        .describe(
-          `Target budget for the complete response, in tokens (default: 20000, minimum: ${MIN_MAX_TOKENS}; approx. max_tokens*4 characters). Every occurrence selected by the backend for this page is always represented, in backend order — never dropped. Each occurrence is rendered at one of four tiers depending on available budget: "full" (complete/lightly-truncated occurrence), "compact" (small diagnostic summary: level, environment, framework, language, platform, context, code_version, version, exception class/message), "id_timestamp" (id + timestamp only), or "id_only" (id only). The allocator fills the budget by upgrading occurrences tier-by-tier rather than splitting it evenly up front, so several occurrences can retain real diagnostic detail instead of all being collapsed to bare stubs. The response includes a top-level "_truncation" field describing what happened when any occurrence is below "full". The final response is bounded at max_tokens*4 characters plus a small, fixed overhead margin — never a hard byte-exact cap, but drops are never used to enforce it. If even the id_only representation cannot fit every occurrence in "limit", the call fails with an actionable error asking you to lower limit or raise max_tokens, rather than returning a silently partial page.`,
-        ),
-      project: buildProjectParam(),
+      description: "List occurrences (instances) for a Rollbar item by counter",
+      inputSchema: z.object({
+        counter: z.number().int().min(1).describe("Rollbar item counter"),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(100)
+          .default(3)
+          .describe("Number of occurrences to return (default: 3, max: 100)"),
+        page: z
+          .number()
+          .int()
+          .min(1)
+          .default(1)
+          .describe("Page number for pagination (default: 1)"),
+        last_id: z
+          .number()
+          .int()
+          .min(1)
+          .optional()
+          .describe(
+            "id of the last occurrence from a previous page, for cursor-based pagination. Takes precedence over page when both are provided.",
+          ),
+        max_tokens: z
+          .number()
+          .int()
+          .min(MIN_MAX_TOKENS)
+          .optional()
+          .default(20000)
+          .describe(
+            `Target budget for the complete response, in tokens (default: 20000, minimum: ${MIN_MAX_TOKENS}; approx. max_tokens*4 characters). Every occurrence selected by the backend for this page is always represented, in backend order — never dropped. Each occurrence is rendered at one of four tiers depending on available budget: "full" (complete/lightly-truncated occurrence), "compact" (small diagnostic summary: level, environment, framework, language, platform, context, code_version, version, exception class/message), "id_timestamp" (id + timestamp only), or "id_only" (id only). The allocator fills the budget by upgrading occurrences tier-by-tier rather than splitting it evenly up front, so several occurrences can retain real diagnostic detail instead of all being collapsed to bare stubs. The response includes a top-level "_truncation" field describing what happened when any occurrence is below "full". The final response is bounded at max_tokens*4 characters plus a small, fixed overhead margin — never a hard byte-exact cap, but drops are never used to enforce it. If even the id_only representation cannot fit every occurrence in "limit", the call fails with an actionable error asking you to lower limit or raise max_tokens, rather than returning a silently partial page.`,
+          ),
+        project: buildProjectParam(),
+      }),
     },
     async ({ counter, limit, page, last_id, max_tokens, project }) => {
       const auth = await resolveAuthContext(project);

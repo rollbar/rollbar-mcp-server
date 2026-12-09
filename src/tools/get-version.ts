@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { resolveAuthContext } from "../config.js";
 import { makeRollbarRequest } from "../utils/api.js";
 import { buildProjectParam } from "../utils/project-params.js";
@@ -7,16 +7,18 @@ import { injectProjectIdQueryParam } from "../utils/params.js";
 import { RollbarApiResponse, RollbarVersionsResponse } from "../types/index.js";
 
 export function registerGetVersionTool(server: McpServer) {
-  server.tool(
+  server.registerTool(
     "get-version",
-    "Get version details for a Rollbar project",
     {
-      version: z.coerce.string().describe("Version string (e.g. git sha)"),
-      environment: z.coerce
-        .string()
-        .default("production")
-        .describe("Environment name (default: production)"),
-      project: buildProjectParam(),
+      description: "Get version details for a Rollbar project",
+      inputSchema: z.object({
+        version: z.coerce.string().describe("Version string (e.g. git sha)"),
+        environment: z.coerce
+          .string()
+          .default("production")
+          .describe("Environment name (default: production)"),
+        project: buildProjectParam(),
+      }),
     },
     async ({ version, environment, project }) => {
       const auth = await resolveAuthContext(project);

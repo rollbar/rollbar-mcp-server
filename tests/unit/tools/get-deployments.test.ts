@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer } from '@modelcontextprotocol/server';
 import { registerGetDeploymentsTool } from '../../../src/tools/get-deployments.js';
 import { mockSuccessfulDeployResponse, mockErrorResponse } from '../../fixtures/rollbar-responses.js';
 
@@ -40,7 +40,7 @@ describe('get-deployments tool', () => {
     makeRollbarRequestMock = makeRollbarRequest as any;
     
     server = {
-      tool: vi.fn((name, description, schema, handler) => {
+      registerTool: vi.fn((name, config, handler) => {
         toolHandler = handler;
       })
     } as any;
@@ -53,12 +53,16 @@ describe('get-deployments tool', () => {
   });
 
   it('should register the tool with correct parameters', () => {
-    expect(server.tool).toHaveBeenCalledWith(
+    expect(server.registerTool).toHaveBeenCalledWith(
       'get-deployments',
-      'Get deployments data from Rollbar',
       expect.objectContaining({
-        limit: expect.any(Object),
-        project: expect.any(Object),
+        description: 'Get deployments data from Rollbar',
+        inputSchema: expect.objectContaining({
+          shape: expect.objectContaining({
+            limit: expect.any(Object),
+            project: expect.any(Object),
+          }),
+        }),
       }),
       expect.any(Function)
     );
@@ -118,8 +122,8 @@ describe('get-deployments tool', () => {
   });
 
   it('should validate limit parameter with Zod schema', () => {
-    const schemaCall = (server.tool as any).mock.calls[0];
-    const schema = schemaCall[2];
+    const schemaCall = (server.registerTool as any).mock.calls[0];
+    const schema = schemaCall[1].inputSchema.shape;
     
     expect(() => schema.limit.parse(10)).not.toThrow();
     expect(() => schema.limit.parse(0)).not.toThrow();

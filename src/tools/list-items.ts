@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { resolveAuthContext } from "../config.js";
 import { makeRollbarRequest } from "../utils/api.js";
 import { buildProjectParam } from "../utils/project-params.js";
@@ -10,50 +10,53 @@ import {
 } from "../types/index.js";
 
 export function registerListItemsTool(server: McpServer) {
-  server.tool(
+  server.registerTool(
     "list-items",
-    "List all items in the Rollbar project with optional search and filtering",
     {
-      status: z
-        .string()
-        .optional()
-        .default("active")
-        .describe(
-          "Filter by item status (e.g., 'active', 'resolved', 'muted') (default: 'active')",
-        ),
-      level: z
-        .array(z.string())
-        .optional()
-        .describe(
-          "Filter by severity levels (e.g., ['error', 'critical', 'warning'])",
-        ),
-      environment: z
-        .string()
-        .optional()
-        .default("production")
-        .describe(
-          "Filter by environment (e.g., 'production', 'staging') (default: 'production')",
-        ),
-      page: z
-        .number()
-        .int()
-        .min(1)
-        .optional()
-        .default(1)
-        .describe("Page number for pagination (default: 1)"),
-      limit: z
-        .number()
-        .int()
-        .min(1)
-        .max(5000)
-        .optional()
-        .default(20)
-        .describe("Number of items per page (default: 20, max: 5000)"),
-      query: z
-        .string()
-        .optional()
-        .describe("Search query to filter items by title or content"),
-      project: buildProjectParam(),
+      description:
+        "List all items in the Rollbar project with optional search and filtering",
+      inputSchema: z.object({
+        status: z
+          .string()
+          .optional()
+          .default("active")
+          .describe(
+            "Filter by item status (e.g., 'active', 'resolved', 'muted') (default: 'active')",
+          ),
+        level: z
+          .array(z.string())
+          .optional()
+          .describe(
+            "Filter by severity levels (e.g., ['error', 'critical', 'warning'])",
+          ),
+        environment: z
+          .string()
+          .optional()
+          .default("production")
+          .describe(
+            "Filter by environment (e.g., 'production', 'staging') (default: 'production')",
+          ),
+        page: z
+          .number()
+          .int()
+          .min(1)
+          .optional()
+          .default(1)
+          .describe("Page number for pagination (default: 1)"),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(5000)
+          .optional()
+          .default(20)
+          .describe("Number of items per page (default: 20, max: 5000)"),
+        query: z
+          .string()
+          .optional()
+          .describe("Search query to filter items by title or content"),
+        project: buildProjectParam(),
+      }),
     },
     async ({
       status,
