@@ -503,5 +503,49 @@ describe.each(eras)(
       });
       expect(onToolCall.mock.calls[0][0].authInfo).not.toHaveProperty("token");
     });
+
+    it("says its tool and resource lists never change", async () => {
+      const mcp = await connect(authInfo("jwt-1", "oauth", ["read"]));
+      await mcp.listTools();
+
+      expect(mcp.getServerCapabilities()).toMatchObject({
+        tools: { listChanged: false },
+        resources: { listChanged: false },
+      });
+    });
+
+    // A listen stream with something to listen for stays open, with only
+    // keep-alives to send: nothing announces a change.
+    it.runIf(era === "2026-07-28")(
+      "acknowledges a listen request and closes it at once",
+      async () => {
+        const mcp = await connect(authInfo("jwt-1", "oauth", ["read"]));
+
+        const subscription = await mcp.listen({
+          toolsListChanged: true,
+          resourcesListChanged: true,
+        });
+
+        expect(subscription.honoredFilter).toEqual({});
+        await expect(subscription.closed).resolves.toBe("graceful");
+        // The stream ends after two events: the acknowledgement, naming
+        // nothing, and the listen request's result, which ends it.
+        const stream = responses.at(-1)!;
+        expect(stream.headers.get("Content-Type")).toBe("text/event-stream");
+        const events = (await stream.text())
+          .split("\n")
+          .filter((line) => line.startsWith("data: "))
+          .map((line) => JSON.parse(line.slice("data: ".length)));
+        expect(events).toEqual([
+          expect.objectContaining({
+            method: "notifications/subscriptions/acknowledged",
+            params: expect.objectContaining({ notifications: {} }),
+          }),
+          expect.objectContaining({
+            result: expect.objectContaining({ resultType: "complete" }),
+          }),
+        ]);
+      },
+    );
   },
 );

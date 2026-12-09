@@ -15,8 +15,12 @@ export function createServer(
     },
     {
       capabilities: {
-        resources: {},
-        tools: {},
+        // A server's tools and resources are fixed when it's built, so it
+        // says they never change. A 2026-07-28 client then has nothing to
+        // listen for, and a subscriptions/listen request is acknowledged and
+        // closed at once, rather than held open with nothing to send.
+        resources: { listChanged: false },
+        tools: { listChanged: false },
       },
     },
   );
