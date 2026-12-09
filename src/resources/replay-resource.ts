@@ -5,6 +5,7 @@ import type {
 } from "@modelcontextprotocol/server";
 import type { ApiAccess, AuthContext, RollbarAuth } from "../auth.js";
 import { makeRollbarRequest } from "../utils/api.js";
+import { accessCacheKey } from "../utils/cache-key.js";
 import { injectProjectIdQueryParam } from "../utils/params.js";
 import { RollbarApiResponse } from "../types/index.js";
 
@@ -32,7 +33,7 @@ type ReplayCacheEntry = {
 const replayCache = new Map<string, ReplayCacheEntry>();
 
 function replayCacheKey(uri: string, access: ApiAccess): string {
-  return `${access.apiBase}::${access.token}::${uri}`;
+  return `${accessCacheKey(access)}::${uri}`;
 }
 const registeredServers = new WeakSet<McpServer>();
 

@@ -1,6 +1,7 @@
 import type { ApiAccess } from "../auth.js";
 import { RollbarApiResponse } from "../types/index.js";
 import { sendWithAccess } from "./api.js";
+import { accessCacheKey } from "./cache-key.js";
 
 export interface RollbarProject {
   id: number;
@@ -12,12 +13,17 @@ export interface RollbarProject {
 
 interface CacheEntry {
   projects: RollbarProject[];
+  /** When `projects` was fetched, or 0 when it never was. */
+  fetchedAt: number;
   fetchPromise?: Promise<RollbarProject[]>;
 }
 
-// Cache is keyed by `${apiBase}::${token}` so different tokens or api bases
-// don't collide, and is intentionally process-lifetime: we never refetch on
-// our own initiative, only on an explicit lookup miss.
+// Cache is keyed by accessCacheKey() so different tokens or api bases don't
+// collide. An entry is used for this long, so a project that's added,
+// renamed or removed shows up in list-projects within that time. A lookup
+// miss refetches at once.
+const MAX_AGE_MS = 10 * 60 * 1000;
+
 const cache = new Map<string, CacheEntry>();
 
 // A hosted server sees a new token for every caller, and an OAuth access
@@ -33,10 +39,6 @@ function remember(key: string, entry: CacheEntry): void {
     if (oldest === undefined) break;
     cache.delete(oldest);
   }
-}
-
-function cacheKey(access: ApiAccess): string {
-  return `${access.apiBase}::${access.token}`;
 }
 
 async function fetchProjects(access: ApiAccess): Promise<RollbarProject[]> {
@@ -66,40 +68,42 @@ async function getOrFetch(
   access: ApiAccess,
   forceRefresh: boolean,
 ): Promise<RollbarProject[]> {
-  const key = cacheKey(access);
-  let entry = cache.get(key);
+  const key = accessCacheKey(access);
+  const entry = cache.get(key);
 
-  if (forceRefresh || !entry) {
-    const fetchPromise = fetchProjects(access);
-    const previousProjects = entry?.projects ?? [];
-    entry = { projects: previousProjects, fetchPromise };
-    remember(key, entry);
-    try {
-      const projects = await fetchPromise;
-      remember(key, { projects });
-      return projects;
-    } catch (error) {
-      // Fetch failed: drop the rejected promise from the cache so the next
-      // call retries against the API instead of replaying this same
-      // rejection forever, while preserving any previously successful
-      // project list for the caller to fall back on.
-      remember(key, { projects: previousProjects });
-      throw error;
+  if (entry && !forceRefresh) {
+    if (entry.fetchPromise) {
+      return entry.fetchPromise;
+    }
+    if (Date.now() - entry.fetchedAt < MAX_AGE_MS) {
+      return entry.projects;
     }
   }
 
-  if (entry.fetchPromise) {
-    return entry.fetchPromise;
+  const fetchPromise = fetchProjects(access);
+  const previous: CacheEntry = {
+    projects: entry?.projects ?? [],
+    fetchedAt: entry?.fetchedAt ?? 0,
+  };
+  remember(key, { ...previous, fetchPromise });
+  try {
+    const projects = await fetchPromise;
+    remember(key, { projects, fetchedAt: Date.now() });
+    return projects;
+  } catch (error) {
+    // Fetch failed: drop the rejected promise from the cache so the next
+    // call retries against the API instead of replaying this same
+    // rejection forever, while preserving any previously successful
+    // project list (and when it was fetched) for the caller to fall back on.
+    remember(key, previous);
+    throw error;
   }
-
-  return entry.projects;
 }
 
 /**
  * Returns the cached list of enabled projects for this account token,
- * fetching from GET /projects on first use. Never refetches automatically
- * on subsequent calls — only refreshOnce() (used internally by
- * resolveProjectId on a lookup miss) forces a refetch.
+ * fetching from GET /projects on first use and once the list is older than
+ * MAX_AGE_MS. resolveProjectId also refetches on a lookup miss.
  */
 export async function getProjects(
   access: ApiAccess,
@@ -178,7 +182,7 @@ export function __cachedTokenCountForTests(): number {
   return cache.size;
 }
 
-/** Test-only helper to reset the process-lifetime cache between tests. */
+/** Test-only helper to reset the cache between tests. */
 export function __resetProjectsCacheForTests(): void {
   cache.clear();
 }

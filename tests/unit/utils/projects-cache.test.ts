@@ -71,6 +71,39 @@ describe("projects-cache", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("fetches the list again once it's 10 minutes old", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      fetchMock
+        .mockResolvedValueOnce(jsonResponse({ err: 0, result: allProjects }))
+        .mockResolvedValueOnce(
+          jsonResponse({ err: 0, result: allProjects.slice(0, 1) }),
+        );
+
+      await getProjects(access);
+      vi.advanceTimersByTime(10 * 60 * 1000 - 1);
+      await expect(getProjects(access)).resolves.toHaveLength(2);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(1);
+      await expect(getProjects(access)).resolves.toHaveLength(1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fetches again after a first fetch failed, rather than serving an empty list", async () => {
+    fetchMock
+      .mockRejectedValueOnce(new Error("network error"))
+      .mockResolvedValueOnce(jsonResponse({ err: 0, result: allProjects }));
+
+    await expect(getProjects(access)).rejects.toThrow(/network error/);
+
+    await expect(getProjects(access)).resolves.toHaveLength(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("resolves a project name to an id, case-insensitively", async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse({ err: 0, result: allProjects }),
