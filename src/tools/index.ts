@@ -1,8 +1,7 @@
-import {
-  requireScopes,
-  type CallToolResult,
-  type McpServer,
-  type RegisteredTool,
+import type {
+  CallToolResult,
+  McpServer,
+  RegisteredTool,
 } from "@modelcontextprotocol/server";
 import type { RollbarAuth } from "../auth.js";
 import { registerGetItemDetailsTool } from "./get-item-details.js";
@@ -23,9 +22,11 @@ import { registerGetAgentTaskStatusTool } from "./get-agent-task-status.js";
 import { registerListAgentTasksTool } from "./list-agent-tasks.js";
 import { registerSendResolveFeedbackTool } from "./send-resolve-feedback.js";
 import {
-  missingScopes,
+  actsAsUser,
+  isLeftOut,
+  scopeChallengeFor,
   TOOL_SCOPES,
-  type Scope,
+  type ScopePolicy,
   type ToolName,
 } from "./scopes.js";
 
@@ -38,23 +39,11 @@ export interface ToolCallEvent {
   error?: string;
 }
 
-export interface ToolOptions {
-  /**
-   * The caller's scopes, when hosted. When unset, every tool is registered
-   * and nothing checks scopes.
-   */
-  scopes?: readonly string[];
-  /**
-   * Whether the caller can get more scopes by authorizing again, as an OAuth
-   * client can. A tool that needs more is then still listed, and calling it
-   * gets a 403 insufficient_scope challenge naming every scope it needs, so
-   * the client can ask for them. Otherwise the tool is left out.
-   */
-  scopeChallenges?: boolean;
+export interface ToolOptions extends ScopePolicy {
   /**
    * Whether the caller can't act as a Rollbar user, as a hosted project
-   * token can't. The tools that need one (USER_TOOLS) are then left out,
-   * since they could only fail.
+   * token can't. The tools that need one (actsAsUser in scopes.ts) are then
+   * left out, since they could only fail.
    */
   withoutUser?: boolean;
   /**
@@ -95,17 +84,6 @@ const TOOLS: Record<ToolName, Register> = {
   "list-agent-tasks": registerListAgentTasksTool,
   "send-resolve-feedback": registerSendResolveFeedbackTool,
 };
-
-// The tools that act as the Rollbar user, which needs a login or a
-// user-scoped token.
-const USER_TOOLS: ReadonlySet<ToolName> = new Set<ToolName>([
-  "post-item-comment",
-  "start-rca",
-  "start-resolve",
-  "get-agent-task-status",
-  "list-agent-tasks",
-  "send-resolve-feedback",
-]);
 
 type Handler = (...args: unknown[]) => Promise<CallToolResult>;
 
@@ -149,20 +127,20 @@ export function registerAllTools(
   rollbarAuth: RollbarAuth,
   options: ToolOptions = {},
 ) {
-  const { scopes, scopeChallenges, withoutUser, onToolCall } = options;
+  const { withoutUser, onToolCall } = options;
   for (const [name, register] of Object.entries(TOOLS) as Array<
     [ToolName, Register]
   >) {
-    if (scopes && !scopeChallenges && missingScopes(name, scopes).length > 0) {
+    if (isLeftOut(TOOL_SCOPES[name], options)) {
       continue;
     }
-    if (withoutUser && USER_TOOLS.has(name)) {
+    if (withoutUser && actsAsUser(name)) {
       continue;
     }
     const tool = register(server, rollbarAuth, options);
-    if (scopes && scopeChallenges) {
-      const needed: readonly [Scope, ...Scope[]] = TOOL_SCOPES[name];
-      tool.update({ scopeChallenge: requireScopes(...needed) });
+    const scopeChallenge = scopeChallengeFor(TOOL_SCOPES[name], options);
+    if (scopeChallenge) {
+      tool.update({ scopeChallenge });
     }
     if (onToolCall) {
       tool.update({

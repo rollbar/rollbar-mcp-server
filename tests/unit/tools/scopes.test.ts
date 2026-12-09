@@ -2,7 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { McpServer } from "@modelcontextprotocol/server";
 import { RollbarAuth } from "../../../src/auth.js";
 import { registerAllTools } from "../../../src/tools/index.js";
-import { missingScopes, TOOL_SCOPES } from "../../../src/tools/scopes.js";
+import {
+  actsAsUser,
+  isLeftOut,
+  scopeChallengeFor,
+  TOOL_SCOPES,
+  type ToolName,
+} from "../../../src/tools/scopes.js";
 
 const rollbarAuth = new RollbarAuth({
   projects: [],
@@ -22,11 +28,51 @@ describe("tool scopes", () => {
     expect(registered().sort()).toEqual(Object.keys(TOOL_SCOPES).sort());
   });
 
-  it("names the scopes a caller lacks", () => {
-    expect(missingScopes("update-item", ["read"])).toEqual(["write"]);
-    expect(missingScopes("start-rca", ["read"])).toEqual(["write"]);
-    expect(missingScopes("get-version", ["write"])).toEqual(["read"]);
-    expect(missingScopes("post-item-comment", ["read", "write"])).toEqual([]);
+  it("leaves out what an API token lacks a scope for", () => {
+    expect(isLeftOut(TOOL_SCOPES["update-item"], { scopes: ["read"] })).toBe(
+      true,
+    );
+    expect(isLeftOut(TOOL_SCOPES["start-rca"], { scopes: ["read"] })).toBe(
+      true,
+    );
+    expect(isLeftOut(TOOL_SCOPES["get-version"], { scopes: ["write"] })).toBe(
+      true,
+    );
+    expect(
+      isLeftOut(TOOL_SCOPES["post-item-comment"], {
+        scopes: ["read", "write"],
+      }),
+    ).toBe(false);
+  });
+
+  it("challenges instead of leaving out, for a caller that can get more scopes", () => {
+    const oauth = { scopes: ["read"], scopeChallenges: true };
+    expect(isLeftOut(TOOL_SCOPES["update-item"], oauth)).toBe(false);
+    expect(scopeChallengeFor(TOOL_SCOPES["update-item"], oauth)).toEqual(
+      expect.any(Function),
+    );
+    expect(
+      scopeChallengeFor(TOOL_SCOPES["update-item"], { scopes: ["read"] }),
+    ).toBeUndefined();
+    expect(scopeChallengeFor(TOOL_SCOPES["update-item"], {})).toBeUndefined();
+  });
+
+  it("checks nothing when not hosted", () => {
+    expect(isLeftOut(TOOL_SCOPES["update-item"], {})).toBe(false);
+  });
+
+  it("marks the tools that act as the Rollbar user", () => {
+    const userTools = (Object.keys(TOOL_SCOPES) as ToolName[]).filter(
+      actsAsUser,
+    );
+    expect(userTools.sort()).toEqual([
+      "get-agent-task-status",
+      "list-agent-tasks",
+      "post-item-comment",
+      "send-resolve-feedback",
+      "start-rca",
+      "start-resolve",
+    ]);
   });
 
   it("leaves out the tools a caller can't use when it can't get more scopes", () => {
