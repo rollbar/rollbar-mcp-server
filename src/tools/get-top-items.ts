@@ -25,8 +25,14 @@ export function registerGetTopItemsTool(
     async ({ environment, project }) => {
       const auth = await rollbarAuth.resolveAuthContext(project);
       const { apiBase } = auth;
+      // Encoded, so the environment stays one query value, whatever it contains
+      const query = new URLSearchParams({
+        hours: "24",
+        environments: environment,
+        sort: "occurrences",
+      });
       const reportUrl = injectProjectIdQueryParam(
-        `${apiBase}/reports/top_active_items?hours=24&environments=${environment}&sort=occurrences`,
+        `${apiBase}/reports/top_active_items?${query}`,
         auth,
       );
       const reportResponse = await makeRollbarRequest<

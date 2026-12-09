@@ -15,7 +15,15 @@ export function registerGetVersionTool(
     {
       description: "Get version details for a Rollbar project",
       inputSchema: z.object({
-        version: z.coerce.string().describe("Version string (e.g. git sha)"),
+        version: z.coerce
+          .string()
+          // Encoded, it's one path segment, but "." and ".." would still be
+          // read as a step in the path, not as a version.
+          .refine(
+            (version) => version !== "" && version !== "." && version !== "..",
+            "Version must name a version",
+          )
+          .describe("Version string (e.g. git sha)"),
         environment: z.coerce
           .string()
           .default("production")
@@ -26,8 +34,11 @@ export function registerGetVersionTool(
     async ({ version, environment, project }) => {
       const auth = await rollbarAuth.resolveAuthContext(project);
       const { apiBase } = auth;
+      // Encoded, so the version stays one path segment and the environment
+      // one query value, whatever they contain
+      const query = new URLSearchParams({ environment });
       const versionsUrl = injectProjectIdQueryParam(
-        `${apiBase}/versions/${version}?environment=${environment}`,
+        `${apiBase}/versions/${encodeURIComponent(version)}?${query}`,
         auth,
       );
       const versionsResponse = await makeRollbarRequest<

@@ -128,6 +128,15 @@ describe('get-version tool', () => {
     expect(schema.version.parse(undefined)).toBe('undefined'); // coerce undefined to string
   });
 
+  it('should refuse a version the URL would read as a step in the path', () => {
+    const schema = (server.registerTool as any).mock.calls[0][1].inputSchema.shape;
+
+    for (const version of ['', '.', '..']) {
+      expect(schema.version.safeParse(version).success).toBe(false);
+    }
+    expect(schema.version.parse('...')).toBe('...');
+  });
+
   it('should validate environment parameter with Zod schema', () => {
     const schemaCall = (server.registerTool as any).mock.calls[0];
     const schema = schemaCall[1].inputSchema.shape;
@@ -167,6 +176,19 @@ describe('get-version tool', () => {
       'get-version',
       expect.objectContaining({ token: 'test-token' })
     );
+  });
+
+  it('should keep the version one path segment and the environment one query value', async () => {
+    makeRollbarRequestMock.mockResolvedValueOnce(mockSuccessfulVersionResponse);
+
+    await toolHandler({ version: '../../../metrics#', environment: 'staging&sort=x' });
+
+    const url = makeRollbarRequestMock.mock.calls[0][0];
+    expect(url).toBe(
+      'https://api.rollbar.com/api/1/versions/..%2F..%2F..%2Fmetrics%23?environment=staging%26sort%3Dx'
+    );
+    expect(new URL(url).pathname).toBe('/api/1/versions/..%2F..%2F..%2Fmetrics%23');
+    expect(new URL(url).searchParams.get('environment')).toBe('staging&sort=x');
   });
 
   it('should work with explicit project default', async () => {

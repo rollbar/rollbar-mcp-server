@@ -157,6 +157,17 @@ describe('get-top-items tool', () => {
     );
   });
 
+  it('should keep the environment one query value', async () => {
+    makeRollbarRequestMock.mockResolvedValueOnce(mockSuccessfulTopItemsResponse);
+
+    await toolHandler({ environment: 'staging&sort=x#' });
+
+    const url = new URL(makeRollbarRequestMock.mock.calls[0][0]);
+    expect(url.pathname).toBe('/api/1/reports/top_active_items');
+    expect(url.searchParams.getAll('environments')).toEqual(['staging&sort=x#']);
+    expect(url.searchParams.getAll('sort')).toEqual(['occurrences']);
+  });
+
   it('should work with explicit project default', async () => {
     makeRollbarRequestMock.mockResolvedValueOnce(mockSuccessfulTopItemsResponse);
 
