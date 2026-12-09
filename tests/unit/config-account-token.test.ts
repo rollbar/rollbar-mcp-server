@@ -205,6 +205,35 @@ describe("config — account access token support", () => {
       );
     });
 
+    it("probes through the server's own fetch, when it has one", async () => {
+      const { RollbarAuth } = await import("../../src/auth.js");
+      const apiBase = "https://rollbar.example/api/1";
+      const serverFetch = vi
+        .fn()
+        .mockResolvedValue(jsonResponse({}, false, 403));
+      const auth = new RollbarAuth(
+        {
+          projects: [{ name: "default", token: "legacy-token", apiBase }],
+          apiBase,
+          isLegacyEnvToken: true,
+        },
+        { fetch: serverFetch },
+      );
+
+      const ctx = await auth.resolveAuthContext(undefined);
+
+      expect(ctx.tokenType).toBe("project");
+      expect(serverFetch).toHaveBeenCalledWith(
+        `${apiBase}/projects`,
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            "X-Rollbar-Access-Token": "legacy-token",
+          }),
+        }),
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
     it("only probes once per RollbarAuth instance — second resolveAuthContext call reuses cached probe + cached project list", async () => {
       process.env.ROLLBAR_ACCESS_TOKEN = "legacy-token";
       fetchMock.mockResolvedValue(

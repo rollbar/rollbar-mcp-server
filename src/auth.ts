@@ -5,7 +5,7 @@
 // An OAuth access token, when there is one, is used for every call, in place
 // of any configured token: one credential per request.
 
-import { authHeaders } from "./utils/api.js";
+import { sendWithAccess } from "./utils/api.js";
 import { getProjects, resolveProjectId } from "./utils/projects-cache.js";
 
 export interface ProjectConfig {
@@ -122,17 +122,16 @@ const LOGIN_IGNORES_PROJECT_TOKENS =
 // account token.
 type ProbeResult = "account" | "project";
 
-async function probeTokenType(
-  token: string,
-  apiBase: string,
-): Promise<ProbeResult> {
+// Sent like any other request, so it goes through the server's fetch.
+async function probeTokenType(access: ApiAccess): Promise<ProbeResult> {
   try {
-    const response = await fetch(`${apiBase}/projects`, {
-      headers: {
-        ...authHeaders({ token, tokenType: "project" }),
-        Accept: "application/json",
+    const response = await sendWithAccess(
+      `${access.apiBase}/projects`,
+      access,
+      {
+        headers: { Accept: "application/json" },
       },
-    });
+    );
     if (response.ok) {
       return "account";
     }
@@ -227,8 +226,7 @@ export class RollbarAuth {
   ): Promise<AuthContext> {
     if (!this.probePromise) {
       this.probePromise = probeTokenType(
-        legacyProject.token,
-        legacyProject.apiBase,
+        this.access(legacyProject.token, "project", legacyProject.apiBase),
       );
     }
     const result = await this.probePromise;
