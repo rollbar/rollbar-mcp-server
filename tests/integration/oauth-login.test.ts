@@ -216,6 +216,46 @@ describe("a stored login over MCP", () => {
     expect(api).not.toHaveBeenCalled();
   });
 
+  it("takes a project's Rollbar name once someone logs in while the server runs", async () => {
+    // Two project tokens, named apart from their Rollbar projects, and
+    // nobody logged in when the connection opens.
+    vi.stubEnv("ROLLBAR_ACCESS_TOKEN", "");
+    vi.stubEnv("ROLLBAR_CONFIG_FILE", "/rollbar-mcp.json");
+    files.exists.mockReturnValue(true);
+    files.read.mockReturnValue(
+      JSON.stringify({
+        projects: [
+          { name: "frontend", token: "frontend-token" },
+          { name: "backend", token: "backend-token" },
+        ],
+      }),
+    );
+    await connect();
+    await store.write(stored);
+    api
+      .mockResolvedValueOnce(
+        jsonResponse({
+          err: 0,
+          result: [{ id: 7, name: "acme-web", status: "enabled" }],
+        }),
+      )
+      .mockResolvedValueOnce(version());
+
+    const result = await client.callTool({
+      name: "get-version",
+      arguments: { version: "abc123", project: "acme-web" },
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(api.mock.calls.map(([url]) => url)).toEqual([
+      `${loginApiBase}/projects`,
+      `${loginApiBase}/versions/abc123?environment=production&project_id=7`,
+    ]);
+    for (const call of api.mock.calls) {
+      expect(headersOf(call).Authorization).toBe("Bearer access-1");
+    }
+  });
+
   it("uses the configured token when nobody is logged in", async () => {
     api
       .mockResolvedValueOnce(jsonResponse({ err: 1 }, 403))

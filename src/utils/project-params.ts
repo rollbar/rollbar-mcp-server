@@ -29,8 +29,16 @@ export function buildProjectParam({
       .optional()
       .describe("Project name (optional when only one project is configured)");
   }
-  const names = projects.map((p) => p.name) as [string, ...string[]];
-  return z.enum(names).describe(`Project name. One of: ${names.join(", ")}`);
+  // Project tokens only. Not an enum of their names: the schema is fixed when
+  // the connection opens, and a login made after that is used in place of
+  // the project tokens, by its projects' Rollbar names or ids.
+  // resolveAuthContext() rejects an unknown name and lists the right ones.
+  const names = projects.map((p) => p.name).join(", ");
+  return z
+    .string()
+    .describe(
+      `Project name. One of: ${names}. While logged in to Rollbar, the project's Rollbar name or id.`,
+    );
 }
 
 /**

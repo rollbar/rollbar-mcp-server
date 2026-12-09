@@ -36,7 +36,7 @@ describe("buildProjectParam", () => {
     expect(schema.safeParse("default").success).toBe(true);
   });
 
-  it("returns a required enum schema constrained to configured names when multiple projects are configured", () => {
+  it("returns a required string schema naming the configured projects when multiple projects are configured", () => {
     const schema = buildProjectParam({
       projects: [
         { name: "backend", token: "t1", apiBase: "base" },
@@ -47,7 +47,11 @@ describe("buildProjectParam", () => {
 
     expect(schema.safeParse("backend").success).toBe(true);
     expect(schema.safeParse("frontend").success).toBe(true);
-    expect(schema.safeParse("unknown-project").success).toBe(false);
+    // Not an enum: a login made after the connection opened takes the
+    // project's Rollbar name, and resolveAuthContext() rejects a name that
+    // nothing knows.
+    expect(schema.safeParse("acme-web").success).toBe(true);
+    expect(schema.description).toContain("One of: backend, frontend.");
     // Multi-project mode still requires an explicit project — omission is
     // rejected here (unchanged pre-existing behavior).
     expect(schema.safeParse(undefined).success).toBe(false);
