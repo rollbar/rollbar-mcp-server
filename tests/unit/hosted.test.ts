@@ -20,6 +20,32 @@ describe("callerFromAuthInfo", () => {
     },
   );
 
+  it("takes a project token's project name", () => {
+    expect(
+      callerFromAuthInfo({
+        ...base,
+        extra: { tokenType: "project", projectName: "Backend" },
+      }),
+    ).toEqual({
+      token: "tok",
+      tokenType: "project",
+      scopes: ["read"],
+      projectName: "Backend",
+    });
+  });
+
+  it.each([
+    ["an empty project name", ""],
+    ["a project name that isn't a string", 7],
+  ])("refuses %s", (_case, projectName) => {
+    expect(() =>
+      callerFromAuthInfo({
+        ...base,
+        extra: { tokenType: "project", projectName },
+      }),
+    ).toThrow(/extra.projectName must be the project token's project name/);
+  });
+
   it.each([
     ["no authInfo", undefined],
     ["no token type", { ...base }],

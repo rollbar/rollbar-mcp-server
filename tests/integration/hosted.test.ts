@@ -219,6 +219,42 @@ describe.each(eras)(
         );
       });
 
+      it("lists a project token's project by the name the host gives, without the host's API address", async () => {
+        api.mockResolvedValueOnce(version());
+        const caller = authInfo("proj-token", "project", ["read"]);
+        const mcp = await connect({
+          ...caller,
+          extra: { tokenType: "project", projectName: "Backend" },
+        });
+
+        const listed = await mcp.callTool({
+          name: "list-projects",
+          arguments: {},
+        });
+        const [content] = listed.content as Array<{ text: string }>;
+        expect(JSON.parse(content.text)).toEqual([{ name: "Backend" }]);
+
+        const result = await mcp.callTool({
+          name: "get-version",
+          arguments: { version: "abc123", project: "Backend" },
+        });
+        expect(result.isError).toBeFalsy();
+        expect(apiCalls.map((call) => call.url)).toEqual([
+          `${apiBase}/versions/abc123?environment=production`,
+        ]);
+      });
+
+      it("calls a project token's project \"default\" when the host gives no name", async () => {
+        const mcp = await connect(authInfo("proj-token", "project", ["read"]));
+
+        const listed = await mcp.callTool({
+          name: "list-projects",
+          arguments: {},
+        });
+        const [content] = listed.content as Array<{ text: string }>;
+        expect(JSON.parse(content.text)).toEqual([{ name: "default" }]);
+      });
+
       it("leaves out the tools that act as a user, for a project token", async () => {
         const mcp = await connect(
           authInfo("proj-token", "project", ["read", "write"]),

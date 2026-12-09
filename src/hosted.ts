@@ -33,6 +33,11 @@ export interface HostedCaller {
   tokenType: AuthTokenType;
   /** The scopes the token has. */
   scopes: readonly string[];
+  /**
+   * A project token's project name, from `extra.projectName`. Callers can
+   * then name the project; without it, it's called "default".
+   */
+  projectName?: string;
 }
 
 /** Sends one API request for the MCP request `request`. */
@@ -72,7 +77,9 @@ const TOKEN_TYPES: readonly AuthTokenType[] = [
 
 /**
  * The caller the host put in `authInfo`: `token`, `scopes`, and
- * `extra.tokenType`. Throws if any is missing, which is the host's bug.
+ * `extra.tokenType`, and for a project token, optionally
+ * `extra.projectName`. Throws if any is missing or malformed, which is the
+ * host's bug.
  */
 export function callerFromAuthInfo(
   authInfo: AuthInfo | undefined,
@@ -87,10 +94,20 @@ export function callerFromAuthInfo(
       "The hosted MCP server needs authInfo with the verified token, its scopes, and extra.tokenType (oauth, project, account or user).",
     );
   }
+  const projectName = authInfo.extra?.projectName;
+  if (
+    projectName !== undefined &&
+    (typeof projectName !== "string" || projectName === "")
+  ) {
+    throw new Error(
+      "The hosted MCP server's authInfo.extra.projectName must be the project token's project name, when it's given.",
+    );
+  }
   return {
     token: authInfo.token,
     tokenType: tokenType as AuthTokenType,
     scopes: authInfo.scopes,
+    ...(projectName !== undefined && { projectName }),
   };
 }
 
@@ -140,7 +157,10 @@ function authFor(
       // A project token reaches only its own project, so the project param
       // can be left out.
       return new RollbarAuth(
-        { projects: [{ name: "default", token, apiBase }], apiBase },
+        {
+          projects: [{ name: caller.projectName ?? "default", token, apiBase }],
+          apiBase,
+        },
         { fetch, hosted: true },
       );
   }

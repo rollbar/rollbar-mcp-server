@@ -1,11 +1,13 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { RollbarAuth } from "../auth.js";
+import type { ToolOptions } from "./index.js";
 import { getProjects } from "../utils/projects-cache.js";
 
 export function registerListProjectsTool(
   server: McpServer,
   rollbarAuth: RollbarAuth,
+  { hosted = false }: ToolOptions = {},
 ) {
   return server.registerTool(
     "list-projects",
@@ -29,10 +31,11 @@ export function registerListProjectsTool(
         };
       }
 
-      const projects = rollbarAuth.projects.map((p) => ({
-        name: p.name,
-        apiBase: p.apiBase,
-      }));
+      // A hosted server's API base is the host's own address, so it isn't
+      // shown.
+      const projects = rollbarAuth.projects.map((p) =>
+        hosted ? { name: p.name } : { name: p.name, apiBase: p.apiBase },
+      );
       return {
         content: [{ type: "text", text: JSON.stringify(projects) }],
       };
