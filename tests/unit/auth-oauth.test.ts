@@ -196,4 +196,18 @@ describe("RollbarAuth with an OAuth login", () => {
       auth.resolveProjectScope(["backend", "frontend"]),
     ).resolves.toEqual({ ...loginAccess, projectIds: [1, 2] });
   });
+
+  it("reads the login once for a user-only tool when nobody is logged in", async () => {
+    const oauth = source(async () => null);
+    const auth = new RollbarAuth(
+      { projects: [], userToken: "user-token", apiBase: configuredApiBase },
+      { oauth },
+    );
+    fetchMock.mockResolvedValueOnce(projects("backend"));
+
+    await expect(
+      auth.resolveAuthContext(undefined, { requireUserToken: true }),
+    ).resolves.toMatchObject({ token: "user-token", projectId: 1 });
+    expect(oauth.access).toHaveBeenCalledTimes(1);
+  });
 });

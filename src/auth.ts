@@ -249,10 +249,16 @@ export class RollbarAuth {
     scope: "read" | "write" = "write",
   ): Promise<AuthContext> {
     // A login acts as its user, like a user token.
-    const oauth = await this.oauthAccess();
-    if (oauth) {
-      return oauth;
-    }
+    return (await this.oauthAccess()) ?? this.configuredUserAccess(scope);
+  }
+
+  /** The login's access, or null when there's none. */
+  private async oauthAccess(): Promise<ApiAccess | null> {
+    return this.oauth ? this.oauth.access() : null;
+  }
+
+  /** The configured user token's access, for when there's no login. */
+  private configuredUserAccess(scope: "read" | "write"): ApiAccess {
     if (this.accountAuth?.tokenType !== "user") {
       throw new Error(
         this.hosted
@@ -263,16 +269,37 @@ export class RollbarAuth {
     return this.access(this.accountAuth.token, "user", this.apiBase);
   }
 
-  /** The login's access, or null when there's none. */
-  private async oauthAccess(): Promise<ApiAccess | null> {
-    return this.oauth ? this.oauth.access() : null;
+  /**
+   * A configured token that reaches the whole account: an explicit account
+   * or user token (env or config file key), or else the legacy
+   * ROLLBAR_ACCESS_TOKEN when the lazy probe found it's an account token.
+   * Null when the configured tokens are project tokens.
+   *
+   * The probe only runs when the single project actually came from that env
+   * var; a single-project config file/shorthand config is unambiguously
+   * project-token-only and must never trigger the probe's network call.
+   */
+  private async configuredAccountAccess(): Promise<ApiAccess | null> {
+    if (this.accountAuth) {
+      return this.access(
+        this.accountAuth.token,
+        this.accountAuth.tokenType,
+        this.apiBase,
+      );
+    }
+    if (this.projects.length === 1 && this.isLegacyEnvToken) {
+      const legacy = await this.resolveLegacyTokenContext(this.projects[0]);
+      if (legacy.tokenType === "account") {
+        return legacy;
+      }
+    }
+    return null;
   }
 
   /**
    * Resolves the auth context (token + tokenType + resolved projectId) for a
-   * given `project` request parameter. This is the account-token-aware
-   * counterpart to resolveProject(): callers that want project_id injection
-   * support should use this instead.
+   * given `project` request parameter. Callers that want project_id
+   * injection support should use this.
    *
    * Precedence:
    *   A login, when there is one, is used for every project: configured
@@ -282,11 +309,10 @@ export class RollbarAuth {
    *   cannot coexist.
    *   a. An explicitly configured project with its own token, matching by
    *      name — unchanged from today's project/account-token behavior.
-   *   b. An account token (config `accountToken` or
-   *      ROLLBAR_ACCOUNT_ACCESS_TOKEN) — resolves `project` (name or numeric
+   *   b. A configured token that reaches the account (see
+   *      configuredAccountAccess()) — resolves `project` (name or numeric
    *      id) against the projects cache.
-   *   c. The legacy ROLLBAR_ACCESS_TOKEN-only path — lazily probes GET
-   *      /projects once to determine whether it's actually an account token.
+   *   c. Otherwise the configured project tokens, by name.
    */
   async resolveAuthContext(
     project: string | undefined,
@@ -298,7 +324,7 @@ export class RollbarAuth {
       return { ...oauth, projectId };
     }
 
-    if (options.requireUserToken) await this.resolveUserAuthContext();
+    if (options.requireUserToken) this.configuredUserAccess("write");
 
     // (a) Selectable project tokens take precedence for a matching name.
     if (project !== undefined) {
@@ -308,92 +334,39 @@ export class RollbarAuth {
       }
     }
 
-    // (b) Explicit account/user token present (env or config file key).
-    if (this.accountAuth) {
-      const access = this.access(
-        this.accountAuth.token,
-        this.accountAuth.tokenType,
-        this.apiBase,
-      );
-      const projectId = await resolveProjectId(access, project);
-      return { ...access, projectId };
+    // (b) A configured account or user token, or an account-scoped legacy
+    // token.
+    const account = await this.configuredAccountAccess();
+    if (account) {
+      const projectId = await resolveProjectId(account, project);
+      return { ...account, projectId };
     }
 
-    // (c) Legacy single ROLLBAR_ACCESS_TOKEN path — lazy probe fallback. Only
-    // applies when the single project actually came from that env var; a
-    // single-project config file/shorthand config is unambiguously
-    // project-token-only and must never trigger the probe's network call.
-    if (this.projects.length === 1 && this.isLegacyEnvToken) {
-      const legacyContext = await this.resolveLegacyTokenContext(
-        this.projects[0],
-      );
-      if (legacyContext.tokenType === "account") {
-        const projectId = await resolveProjectId(legacyContext, project);
-        return { ...legacyContext, projectId };
-      }
-      // Probed as a plain project token: route through resolveProject() so
-      // an unknown/mismatched `project` name is rejected the same way it
-      // always has been, instead of silently serving the one configured
-      // token regardless of what project was actually requested.
-      const validated = this.resolveProject(project);
-      return this.access(validated.token, "project", validated.apiBase);
-    }
-
-    // Multiple project-token configs, no account token: fall back to the
-    // existing named-project resolution (will throw a helpful error if the
-    // name is missing/unknown, same as resolveProject()).
-    const fallback = this.resolveProject(project);
-    return this.access(fallback.token, "project", fallback.apiBase);
+    // (c) Project tokens only, including a legacy token the probe found to
+    // be one: resolveProject() rejects an unknown or missing name, instead
+    // of silently serving the one configured token regardless of what
+    // project was actually requested.
+    const configured = this.resolveProject(project);
+    return this.access(configured.token, "project", configured.apiBase);
   }
 
   /**
    * Reports whether the server is currently operating in account-token mode
-   * (an explicit account/user token, or a legacy ROLLBAR_ACCESS_TOKEN that
-   * the lazy probe determined is actually an account token) — used by
-   * tools/resources that need to branch on "am I addressing one project or
-   * a whole account" without needing to resolve a specific project id (e.g.
-   * list-projects, the replay resource's single-vs-multi-project guard).
+   * (a login, an explicit account/user token, or a legacy
+   * ROLLBAR_ACCESS_TOKEN that the lazy probe determined is actually an
+   * account token) — used by tools/resources that need to branch on "am I
+   * addressing one project or a whole account" without needing to resolve a
+   * specific project id (e.g. list-projects, the replay resource's
+   * single-vs-multi-project guard).
    */
   async getAccountModeInfo(): Promise<AccountModeInfo> {
-    const oauth = await this.oauthAccess();
-    if (oauth) {
-      const projects = await getProjects(oauth);
-      return {
-        active: true,
-        access: oauth,
-        enabledProjectCount: projects.length,
-      };
+    const access =
+      (await this.oauthAccess()) ?? (await this.configuredAccountAccess());
+    if (access === null) {
+      return { active: false };
     }
-
-    if (this.accountAuth) {
-      const access = this.access(
-        this.accountAuth.token,
-        this.accountAuth.tokenType,
-        this.apiBase,
-      );
-      const projects = await getProjects(access);
-      return {
-        active: true,
-        access,
-        enabledProjectCount: projects.length,
-      };
-    }
-
-    if (this.projects.length === 1 && this.isLegacyEnvToken) {
-      const legacyContext = await this.resolveLegacyTokenContext(
-        this.projects[0],
-      );
-      if (legacyContext.tokenType === "account") {
-        const projects = await getProjects(legacyContext);
-        return {
-          active: true,
-          access: legacyContext,
-          enabledProjectCount: projects.length,
-        };
-      }
-    }
-
-    return { active: false };
+    const projects = await getProjects(access);
+    return { active: true, access, enabledProjectCount: projects.length };
   }
 
   /**
