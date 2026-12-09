@@ -489,8 +489,10 @@ export class RollbarAuth {
           projectIds: projectId === undefined ? undefined : [projectId],
         };
       }
+      // A login reaches every project, so it's named where there can be one.
+      const login = this.oauth?.loginCommand;
       throw new Error(
-        "Querying several projects at once requires an account or user token. A project token only reaches its own project.",
+        `Querying several projects at once requires an account or user token. A project token only reaches its own project.${login ? ` Or run "${login}" to log in.` : ""}`,
       );
     }
 

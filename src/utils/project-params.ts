@@ -47,13 +47,18 @@ export function buildProjectParam({
  * project the token can read. Pair with resolveProjectScope().
  */
 export function buildProjectsParam(source: ProjectSource) {
+  const projects = z.union([z.string(), z.array(z.string()).min(1)]);
   if (source.projects.length > 1 && !source.reachesAnyProject) {
     // Project tokens only: each reaches just its own project, so the caller
-    // must still pick one.
-    return buildProjectParam(source);
+    // must still pick one. A list is accepted all the same, as a name is in
+    // buildProjectParam(), for a login made after the connection opened:
+    // resolveProjectScope() refuses one while there's no login.
+    const names = source.projects.map((p) => p.name).join(", ");
+    return projects.describe(
+      `Project name. One of: ${names}. While logged in to Rollbar, the project's Rollbar name or id, or a list of them.`,
+    );
   }
-  return z
-    .union([z.string(), z.array(z.string()).min(1)])
+  return projects
     .optional()
     .describe(
       "Project name or id, or a list of them. Omit for every project the token can read. A list needs an account or user token.",

@@ -116,6 +116,22 @@ describe("a stored login over MCP", () => {
     });
   const version = () => jsonResponse({ err: 0, result: { version: "abc123" } });
 
+  // Two project tokens, named apart from their Rollbar projects, and
+  // nobody logged in when the connection opens.
+  function useTwoProjectTokens() {
+    vi.stubEnv("ROLLBAR_ACCESS_TOKEN", "");
+    vi.stubEnv("ROLLBAR_CONFIG_FILE", "/rollbar-mcp.json");
+    files.exists.mockReturnValue(true);
+    files.read.mockReturnValue(
+      JSON.stringify({
+        projects: [
+          { name: "frontend", token: "frontend-token" },
+          { name: "backend", token: "backend-token" },
+        ],
+      }),
+    );
+  }
+
   it("sends the login's access token as Bearer, never the configured token", async () => {
     await store.write(stored);
     api.mockResolvedValueOnce(oneProject()).mockResolvedValueOnce(version());
@@ -217,19 +233,7 @@ describe("a stored login over MCP", () => {
   });
 
   it("takes a project's Rollbar name once someone logs in while the server runs", async () => {
-    // Two project tokens, named apart from their Rollbar projects, and
-    // nobody logged in when the connection opens.
-    vi.stubEnv("ROLLBAR_ACCESS_TOKEN", "");
-    vi.stubEnv("ROLLBAR_CONFIG_FILE", "/rollbar-mcp.json");
-    files.exists.mockReturnValue(true);
-    files.read.mockReturnValue(
-      JSON.stringify({
-        projects: [
-          { name: "frontend", token: "frontend-token" },
-          { name: "backend", token: "backend-token" },
-        ],
-      }),
-    );
+    useTwoProjectTokens();
     await connect();
     await store.write(stored);
     api
@@ -250,6 +254,62 @@ describe("a stored login over MCP", () => {
     expect(api.mock.calls.map(([url]) => url)).toEqual([
       `${loginApiBase}/projects`,
       `${loginApiBase}/versions/abc123?environment=production&project_id=7`,
+    ]);
+    for (const call of api.mock.calls) {
+      expect(headersOf(call).Authorization).toBe("Bearer access-1");
+    }
+  });
+
+  it("takes a list of Rollbar projects for get-metrics once someone logs in while the server runs", async () => {
+    useTwoProjectTokens();
+    await connect();
+    const getMetrics = async () => {
+      const result = await client.callTool({
+        name: "get-metrics",
+        arguments: { table: "occurrences", project: ["acme-web", "acme-api"] },
+      });
+      const text = result.content.find((entry) => entry.type === "text")?.text;
+      return { isError: result.isError, text: text as string };
+    };
+
+    // Project tokens can't query several projects at once.
+    const refused = await getMetrics();
+
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain(
+      'A project token only reaches its own project. Or run "npx -y @rollbar/mcp-server login" to log in.',
+    );
+    expect(api).not.toHaveBeenCalled();
+
+    await store.write(stored);
+    api
+      .mockResolvedValueOnce(
+        jsonResponse({
+          err: 0,
+          result: [
+            { id: 7, name: "acme-web", status: "enabled" },
+            { id: 8, name: "acme-api", status: "enabled" },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          err: 0,
+          result: { timepoints: [{ timestamp: 0, metrics_rows: [] }] },
+        }),
+      );
+    const result = await getMetrics();
+
+    expect(result.isError).toBeFalsy();
+    expect(api.mock.calls.map(([url]) => url)).toEqual([
+      `${loginApiBase}/projects`,
+      `${loginApiBase}/metrics/occurrences`,
+    ]);
+    const metricsBody = JSON.parse(
+      (api.mock.calls[1] as FetchArgs)[1]?.body as string,
+    );
+    expect(metricsBody.filters).toEqual([
+      { field: "project_id", operator: "eq", values: [7, 8] },
     ]);
     for (const call of api.mock.calls) {
       expect(headersOf(call).Authorization).toBe("Bearer access-1");
