@@ -66,8 +66,8 @@ describe('get-replay tool', () => {
 
   afterEach(() => {
     vi.clearAllMocks();
-    // The multiple-projects test queues a response it never consumes. Tests
-    // no longer get a fresh api.js mock from vi.resetModules(), so drop it.
+    // Drop any queued response a test didn't consume: tests no longer get a
+    // fresh api.js mock from vi.resetModules().
     makeRollbarRequestMock.mockReset();
     mkdirMock.mockReset();
     writeFileMock.mockReset();
@@ -253,7 +253,7 @@ describe('get-replay tool', () => {
     );
   });
 
-  it('should reject delivery=resource when multiple projects are configured', async () => {
+  it('returns a link that names the project when multiple projects are configured', async () => {
     const localRollbarAuth = {
       hasAccountToken: false,
       projects: [
@@ -293,17 +293,18 @@ describe('get-replay tool', () => {
         project: 'backend',
         delivery: 'resource',
       })
-    ).rejects.toThrow(
-      'delivery="resource" is not supported when multiple projects are configured'
-    );
+    ).resolves.toMatchObject({
+      content: [
+        expect.anything(),
+        expect.objectContaining({
+          type: 'resource_link',
+          uri: 'rollbar://replay/backend/production/session-123/replay-456',
+        }),
+      ],
+    });
   });
 
-  it('should reject delivery=resource in account-token-only mode when the account has multiple enabled projects', async () => {
-    // projects is empty here — this is account-token-only mode. Before the
-    // fix, the guard checked projects.length > 1, which is always false in
-    // this mode regardless of how many real projects the account has, so
-    // this rejection never fired and a resource link that could never be
-    // read was returned instead.
+  it('returns a link that names the project in account-token-only mode when the account has multiple enabled projects', async () => {
     const localRollbarAuth = {
       hasAccountToken: true,
       projects: [],
@@ -325,6 +326,8 @@ describe('get-replay tool', () => {
       reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
     } as unknown as RollbarAuth;
 
+    makeRollbarRequestMock.mockResolvedValueOnce(mockSuccessfulReplayResponse);
+
     let localToolHandler: any;
     const localServer = {
       registerTool: vi.fn((_name, _config, handler) => {
@@ -342,9 +345,62 @@ describe('get-replay tool', () => {
         project: 'SomeAccountProject',
         delivery: 'resource',
       })
-    ).rejects.toThrow(
-      'delivery="resource" is not supported when multiple projects are configured'
-    );
+    ).resolves.toMatchObject({
+      content: [
+        expect.anything(),
+        expect.objectContaining({
+          uri: 'rollbar://replay/SomeAccountProject/production/session-123/replay-456',
+        }),
+      ],
+    });
+  });
+
+  it('rejects delivery=resource without a project when there are several, since its link could not be read', async () => {
+    // A hybrid config: the account token alone has one project, so
+    // resolveAuthContext(undefined) succeeds, but the explicit project tokens
+    // make three in all.
+    const localRollbarAuth = {
+      hasAccountToken: true,
+      projects: [
+        { name: 'backend', token: 'token-1', apiBase: 'https://api.rollbar.com/api/1' },
+        { name: 'frontend', token: 'token-2', apiBase: 'https://api.rollbar.com/api/1' },
+      ],
+      resolveAuthContext: vi.fn(async () => ({
+        token: 'acct-token',
+        tokenType: 'account',
+        projectId: 1,
+        apiBase: 'https://api.rollbar.com/api/1',
+      })),
+      getAccountModeInfo: vi.fn(async () => ({
+        active: true,
+        access: {
+          token: 'acct-token',
+          tokenType: 'account',
+          apiBase: 'https://api.rollbar.com/api/1',
+        },
+        enabledProjectCount: 1,
+      })),
+      reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
+    } as unknown as RollbarAuth;
+
+    let localToolHandler: any;
+    const localServer = {
+      registerTool: vi.fn((_name, _config, handler) => {
+        localToolHandler = handler;
+      }),
+    } as any;
+
+    registerGetReplayTool(localServer, localRollbarAuth);
+
+    await expect(
+      localToolHandler({
+        environment: 'production',
+        sessionId: 'session-123',
+        replayId: 'replay-456',
+        delivery: 'resource',
+      })
+    ).rejects.toThrow('delivery="resource" needs the project parameter');
+    expect(makeRollbarRequestMock).not.toHaveBeenCalled();
   });
 
   it('should allow delivery=resource in account-token mode when the account has exactly one enabled project', async () => {

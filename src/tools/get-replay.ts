@@ -93,12 +93,16 @@ export function registerGetReplayTool(
       const deliveryMode = delivery ?? (hosted ? "resource" : "file");
       const auth = await rollbarAuth.resolveAuthContext(project);
 
-      if (deliveryMode === "resource") {
-        if (await rollbarAuth.reachesSeveralProjects()) {
-          throw new Error(
-            'delivery="resource" is not supported when multiple projects are configured. Use delivery="file" and specify the project parameter instead.',
-          );
-        }
+      // The link names the project when there is one. One that doesn't can
+      // only be read while there's a single project to choose.
+      if (
+        deliveryMode === "resource" &&
+        !project &&
+        (await rollbarAuth.reachesSeveralProjects())
+      ) {
+        throw new Error(
+          'delivery="resource" needs the project parameter here: there are several projects, and the replay link has to name one.',
+        );
       }
 
       const replayData = await fetchReplayData(
@@ -112,6 +116,7 @@ export function registerGetReplayTool(
         environment,
         sessionId,
         replayId,
+        project,
       );
 
       if (!hosted) {

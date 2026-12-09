@@ -289,12 +289,12 @@ describe.each(eras)(
     });
 
     it("never writes a replay to disk, and fetches it again for every read", async () => {
-      const replay = () => json({ err: 0, result: { events: [] } });
-      api
-        .mockResolvedValueOnce(oneProject())
-        .mockResolvedValueOnce(replay())
-        .mockResolvedValueOnce(oneProject())
-        .mockResolvedValueOnce(replay());
+      // The projects are cached across requests, so route by URL.
+      api.mockImplementation(async (url: string) =>
+        url.endsWith("/projects")
+          ? oneProject()
+          : json({ err: 0, result: { events: [] } }),
+      );
       const mcp = await connect(authInfo("jwt-1", "oauth", ["read"]));
 
       const { tools } = await mcp.listTools();
@@ -322,6 +322,53 @@ describe.each(eras)(
       expect(
         apiCalls.filter((call) => call.url.includes("/replay/")),
       ).toHaveLength(2);
+    });
+
+    it("serves a replay to a caller with several projects, through a link that names the project", async () => {
+      const twoProjects = () =>
+        json({
+          err: 0,
+          result: [
+            { id: 7, name: "backend", status: "enabled" },
+            { id: 8, name: "web app", status: "enabled" },
+          ],
+        });
+      api.mockImplementation(async (url: string) =>
+        url.endsWith("/projects")
+          ? twoProjects()
+          : json({ err: 0, result: { events: [] } }),
+      );
+      const mcp = await connect(authInfo("jwt-1", "oauth", ["read"]));
+
+      const result = await mcp.callTool({
+        name: "get-replay",
+        arguments: {
+          environment: "production",
+          sessionId: "s1",
+          replayId: "r1",
+          project: "web app",
+        },
+      });
+      expect(result.isError).toBeFalsy();
+      const link = result.content.find(
+        (entry) => entry.type === "resource_link",
+      );
+      const uri = "rollbar://replay/web%20app/production/s1/r1";
+      expect(link).toMatchObject({ uri });
+
+      const read = await mcp.readResource({ uri });
+      expect(read.contents[0]).toMatchObject({
+        uri,
+        text: JSON.stringify({ events: [] }),
+      });
+      expect(
+        apiCalls
+          .filter((call) => call.url.includes("/replay/"))
+          .map((call) => call.url),
+      ).toEqual([
+        `${apiBase}/environment/production/session/s1/replay/r1?project_id=8`,
+        `${apiBase}/environment/production/session/s1/replay/r1?project_id=8`,
+      ]);
     });
 
     it("reports each tool call to the host", async () => {

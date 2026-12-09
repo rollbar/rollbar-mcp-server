@@ -59,12 +59,21 @@ describe('replay resource registration', () => {
     vi.clearAllMocks();
   });
 
-  it('should register resource template only once per server', () => {
+  it('registers its templates only once per server: links with and without a project', () => {
     replayModule.registerReplayResource(server, rollbarAuth);
     replayModule.registerReplayResource(server, rollbarAuth);
 
-    expect(resourceSpy).toHaveBeenCalledTimes(1);
-    expect(resourceSpy.mock.calls[0][1]).toBeInstanceOf(ResourceTemplate);
+    expect(resourceSpy).toHaveBeenCalledTimes(2);
+    const templates = resourceSpy.mock.calls.map(
+      (call) => call[1] as ResourceTemplate,
+    );
+    for (const template of templates) {
+      expect(template).toBeInstanceOf(ResourceTemplate);
+    }
+    expect(templates.map((template) => template.uriTemplate.toString())).toEqual([
+      'rollbar://replay/{environment}/{sessionId}/{replayId}',
+      'rollbar://replay/{project}/{environment}/{sessionId}/{replayId}',
+    ]);
   });
 
   it('exposes helper to build replay resource URIs', () => {
@@ -74,6 +83,16 @@ describe('replay resource registration', () => {
       'replay id'
     );
     expect(uri).toBe('rollbar://replay/production/session%2Fsub/replay%20id');
+  });
+
+  it('names the project in the link when there is one', () => {
+    const uri = replayModule.buildReplayResourceUri(
+      'production',
+      'session-1',
+      'replay-1',
+      'My App/web'
+    );
+    expect(uri).toBe('rollbar://replay/My%20App%2Fweb/production/session-1/replay-1');
   });
 });
 
@@ -229,7 +248,7 @@ describe('read replay resource handler', () => {
     await expect(
       multiProjectReadCallback!(uri, { environment, sessionId, replayId })
     ).rejects.toThrow(
-      'Direct replay resource access is not supported when multiple projects are configured'
+      "This replay link doesn't name a project, and there are several"
     );
     await expect(
       multiProjectReadCallback!(uri, { environment, sessionId, replayId })
@@ -278,7 +297,7 @@ describe('read replay resource handler', () => {
     await expect(
       hybridReadCallback!(uri, { environment, sessionId, replayId })
     ).rejects.toThrow(
-      'Direct replay resource access is not supported when multiple projects are configured'
+      "This replay link doesn't name a project, and there are several"
     );
   });
 
@@ -417,10 +436,61 @@ describe('read replay resource handler', () => {
     await expect(
       guardReadCallback!(uri, { environment, sessionId, replayId })
     ).rejects.toThrow(
-      'Direct replay resource access is not supported when multiple projects are configured'
+      "This replay link doesn't name a project, and there are several"
     );
 
     expect(resolveAuthContextMock).not.toHaveBeenCalled();
     expect(localMakeRollbarRequestMock).not.toHaveBeenCalled();
+  });
+
+  it('reads a link that names its project, with several projects to choose from', async () => {
+    const resolveAuthContextMock = vi.fn(async () => ({
+      token: 'acct-token',
+      tokenType: 'account',
+      projectId: 2,
+      apiBase: 'https://api.rollbar.com/api/1',
+    }));
+    const localRollbarAuth = {
+      hasAccountToken: true,
+      projects: [],
+      resolveAuthContext: resolveAuthContextMock,
+      getAccountModeInfo: vi.fn(async () => ({
+        active: true,
+        access: {
+          token: 'acct-token',
+          tokenType: 'account',
+          apiBase: 'https://api.rollbar.com/api/1',
+        },
+        enabledProjectCount: 2,
+      })),
+      reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
+    } as unknown as RollbarAuth;
+    let projectReadCallback: typeof readCallback;
+    const projectServer = {
+      registerResource: vi.fn((_n: string, _t: unknown, _m: unknown, handler: unknown) => {
+        projectReadCallback = handler as typeof readCallback;
+      }),
+    } as any;
+    replayModule.registerReplayResource(projectServer, localRollbarAuth, {
+      cache: false,
+    });
+
+    const uri = new URL(
+      replayModule.buildReplayResourceUri(environment, sessionId, replayId, 'My App')
+    );
+    const result = await projectReadCallback!(uri, {
+      project: 'My%20App',
+      environment,
+      sessionId,
+      replayId,
+    });
+
+    expect(resolveAuthContextMock).toHaveBeenCalledWith('My App');
+    expect(makeRollbarRequestMock).toHaveBeenCalledWith(
+      `https://api.rollbar.com/api/1/environment/${environment}/session/${sessionId}/replay/${replayId}?project_id=2`,
+      'get-replay',
+      expect.objectContaining({ token: 'acct-token' })
+    );
+    expect(result.contents[0].uri).toBe(uri.toString());
   });
 });

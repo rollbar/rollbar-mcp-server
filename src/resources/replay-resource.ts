@@ -8,9 +8,16 @@ import { makeRollbarRequest } from "../utils/api.js";
 import { injectProjectIdQueryParam } from "../utils/params.js";
 import { RollbarApiResponse } from "../types/index.js";
 
+// A replay link names its project when get-replay was given one, so it can be
+// read with several projects to choose from. A link without one can only be
+// read while there's a single project. The two never match each other's
+// links: a template variable never spans a "/".
 const REPLAY_URI_TEMPLATE =
   "rollbar://replay/{environment}/{sessionId}/{replayId}";
+const PROJECT_REPLAY_URI_TEMPLATE =
+  "rollbar://replay/{project}/{environment}/{sessionId}/{replayId}";
 const REPLAY_RESOURCE_NAME = "rollbar-session-replay";
+const PROJECT_REPLAY_RESOURCE_NAME = "rollbar-project-session-replay";
 const REPLAY_RESOURCE_TITLE = "Rollbar Session Replay";
 const REPLAY_MIME_TYPE = "application/json";
 const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -29,14 +36,9 @@ function replayCacheKey(uri: string, access: ApiAccess): string {
 }
 const registeredServers = new WeakSet<McpServer>();
 
-function normalizeTemplateVariable(
-  value: string | string[] | undefined,
-): string {
-  if (Array.isArray(value)) {
-    return value[0] ?? "";
-  }
-
-  return value ?? "";
+function decodeTemplateVariable(value: string | string[] | undefined): string {
+  const raw = Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
+  return raw ? decodeURIComponent(raw) : "";
 }
 
 function buildReplayApiUrl(
@@ -52,14 +54,23 @@ function buildReplayApiUrl(
   )}`;
 }
 
+/**
+ * The replay's rollbar:// link. It names `project` when there is one, which
+ * is the `project` param as the caller gave it, so reading the link resolves
+ * it the same way.
+ */
 export function buildReplayResourceUri(
   environment: string,
   sessionId: string,
   replayId: string,
+  project?: string,
 ): string {
-  return `rollbar://replay/${encodeURIComponent(
-    environment,
-  )}/${encodeURIComponent(sessionId)}/${encodeURIComponent(replayId)}`;
+  const replay = [environment, sessionId, replayId]
+    .map(encodeURIComponent)
+    .join("/");
+  return project
+    ? `rollbar://replay/${encodeURIComponent(project)}/${replay}`
+    : `rollbar://replay/${replay}`;
 }
 
 export function cacheReplayData(uri: string, access: ApiAccess, data: unknown) {
@@ -113,32 +124,29 @@ export async function fetchReplayData(
 const readReplayResource =
   (rollbarAuth: RollbarAuth, cache: boolean): ReadResourceTemplateCallback =>
   async (uri, variables) => {
-    if (await rollbarAuth.reachesSeveralProjects()) {
-      throw new Error(
-        "Direct replay resource access is not supported when multiple projects are configured. " +
-          "Use the get-replay tool with a project parameter instead.",
-      );
-    }
-    const auth = await rollbarAuth.resolveAuthContext(undefined);
-
-    const environmentValue = normalizeTemplateVariable(variables.environment);
-    const sessionValue = normalizeTemplateVariable(variables.sessionId);
-    const replayValue = normalizeTemplateVariable(variables.replayId);
-
-    const environment = environmentValue
-      ? decodeURIComponent(environmentValue)
-      : "";
-    const sessionId = sessionValue ? decodeURIComponent(sessionValue) : "";
-    const replayId = replayValue ? decodeURIComponent(replayValue) : "";
+    const environment = decodeTemplateVariable(variables.environment);
+    const sessionId = decodeTemplateVariable(variables.sessionId);
+    const replayId = decodeTemplateVariable(variables.replayId);
+    // Only a link that names its project has one.
+    const project = decodeTemplateVariable(variables.project) || undefined;
 
     if (!environment || !sessionId || !replayId) {
       throw new Error("Invalid replay resource URI");
     }
 
+    if (project === undefined && (await rollbarAuth.reachesSeveralProjects())) {
+      throw new Error(
+        "This replay link doesn't name a project, and there are several. " +
+          "Use the get-replay tool with the project parameter, for a link that names one.",
+      );
+    }
+    const auth = await rollbarAuth.resolveAuthContext(project);
+
     const resourceUri = buildReplayResourceUri(
       environment,
       sessionId,
       replayId,
+      project,
     );
     const cached = cache ? getCachedReplayData(resourceUri, auth) : undefined;
 
@@ -176,20 +184,32 @@ export function registerReplayResource(
     return;
   }
 
-  const template = new ResourceTemplate(REPLAY_URI_TEMPLATE, {
-    list: () => ({ resources: [] }),
-  });
-
+  const read = readReplayResource(rollbarAuth, cache);
   server.registerResource(
     REPLAY_RESOURCE_NAME,
-    template,
+    new ResourceTemplate(REPLAY_URI_TEMPLATE, {
+      list: () => ({ resources: [] }),
+    }),
     {
       title: REPLAY_RESOURCE_TITLE,
       description:
         "Session replay payloads returned from the Rollbar Replay API.",
       mimeType: REPLAY_MIME_TYPE,
     },
-    readReplayResource(rollbarAuth, cache),
+    read,
+  );
+  server.registerResource(
+    PROJECT_REPLAY_RESOURCE_NAME,
+    new ResourceTemplate(PROJECT_REPLAY_URI_TEMPLATE, {
+      list: () => ({ resources: [] }),
+    }),
+    {
+      title: REPLAY_RESOURCE_TITLE,
+      description:
+        "Session replay payloads returned from the Rollbar Replay API, for the project the link names.",
+      mimeType: REPLAY_MIME_TYPE,
+    },
+    read,
   );
 
   registeredServers.add(server);
