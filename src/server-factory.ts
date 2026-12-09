@@ -20,7 +20,7 @@ export function createServer(
       },
     },
   );
-  registerAllResources(server, rollbarAuth, { hosted: options.hosted });
+  registerAllResources(server, rollbarAuth, options);
   registerAllTools(server, rollbarAuth, options);
   return server;
 }

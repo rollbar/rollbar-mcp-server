@@ -2,6 +2,7 @@ import { ResourceTemplate } from "@modelcontextprotocol/server";
 import type {
   McpServer,
   ReadResourceTemplateCallback,
+  ScopeChallengeHandler,
 } from "@modelcontextprotocol/server";
 import type { ApiAccess, AuthContext, RollbarAuth } from "../auth.js";
 import { makeRollbarRequest } from "../utils/api.js";
@@ -188,19 +189,23 @@ const readReplayResource =
 /**
  * Registers the replay resource. A hosted server (`cache: false`) fetches the
  * replay again on every read instead of keeping it in memory: its readers
- * are many users, on several replicas.
+ * are many users, on several replicas. With `scopeChallenge`, a read by a
+ * caller without the scopes it needs is answered with a scope challenge.
  */
 export function registerReplayResource(
   server: McpServer,
   rollbarAuth: RollbarAuth,
-  { cache = true }: { cache?: boolean } = {},
+  {
+    cache = true,
+    scopeChallenge,
+  }: { cache?: boolean; scopeChallenge?: ScopeChallengeHandler } = {},
 ) {
   if (registeredServers.has(server)) {
     return;
   }
 
   const read = readReplayResource(rollbarAuth, cache);
-  server.registerResource(
+  const replay = server.registerResource(
     REPLAY_RESOURCE_NAME,
     new ResourceTemplate(REPLAY_URI_TEMPLATE, {
       list: () => ({ resources: [] }),
@@ -213,7 +218,7 @@ export function registerReplayResource(
     },
     read,
   );
-  server.registerResource(
+  const projectReplay = server.registerResource(
     PROJECT_REPLAY_RESOURCE_NAME,
     new ResourceTemplate(PROJECT_REPLAY_URI_TEMPLATE, {
       list: () => ({ resources: [] }),
@@ -226,6 +231,10 @@ export function registerReplayResource(
     },
     read,
   );
+  if (scopeChallenge) {
+    replay.update({ scopeChallenge });
+    projectReplay.update({ scopeChallenge });
+  }
 
   registeredServers.add(server);
 }

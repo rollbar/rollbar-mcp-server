@@ -206,6 +206,23 @@ describe.each(eras)(
         expect(api).not.toHaveBeenCalled();
         expect(onToolCall).not.toHaveBeenCalled();
       });
+
+      it("answers a replay read its token lacks read for with a scope challenge", async () => {
+        const mcp = await connect(authInfo("jwt-1", "oauth", ["write"]));
+
+        const { resourceTemplates } = await mcp.listResourceTemplates();
+        expect(resourceTemplates).toHaveLength(2);
+
+        await expect(
+          mcp.readResource({ uri: "rollbar://replay/production/s1/r1" }),
+        ).rejects.toThrow();
+        const refused = responses.at(-1)!;
+        expect(refused.status).toBe(403);
+        const challenge = refused.headers.get("WWW-Authenticate") ?? "";
+        expect(challenge).toContain('error="insufficient_scope"');
+        expect(challenge).toContain('scope="read"');
+        expect(api).not.toHaveBeenCalled();
+      });
     });
 
     describe("an API token caller", () => {
@@ -217,6 +234,21 @@ describe.each(eras)(
         expect(tools.map((tool) => tool.name).sort()).toEqual(
           allTools.filter((name) => !writeTools.includes(name)),
         );
+      });
+
+      it("leaves out the replay resource without read, as it does get-replay", async () => {
+        const writeOnly = await connect(
+          authInfo("acct-token", "account", ["write"]),
+        );
+        expect(
+          (await writeOnly.listResourceTemplates()).resourceTemplates,
+        ).toEqual([]);
+        await client?.close();
+
+        const reader = await connect(authInfo("acct-token", "account", ["read"]));
+        expect(
+          (await reader.listResourceTemplates()).resourceTemplates,
+        ).toHaveLength(2);
       });
 
       it("lists a project token's project by the name the host gives, without the host's API address", async () => {
