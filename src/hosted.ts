@@ -26,7 +26,9 @@ export interface HostedCaller {
   token: string;
   /**
    * What kind of token it is. An "oauth" access token is sent as
-   * `Authorization: Bearer`, the others in X-Rollbar-Access-Token.
+   * `Authorization: Bearer`, the others in X-Rollbar-Access-Token. "account"
+   * covers a user-scoped account token too, which the host may not be able
+   * to tell apart.
    */
   tokenType: AuthTokenType;
   /** The scopes the token has. */
@@ -106,13 +108,13 @@ function authFor(
       );
     }
     case "user":
+    case "account":
+      // Treated as a user-scoped token either way, so the tools that need
+      // one (agent tasks, comments) call the API, which knows whether the
+      // token has a user and refuses it if not. moxapi doesn't load an
+      // account token's user, so it can't say which it is.
       return new RollbarAuth(
         { projects: [], userToken: token, apiBase },
-        { fetch },
-      );
-    case "account":
-      return new RollbarAuth(
-        { projects: [], accountToken: token, apiBase },
         { fetch },
       );
     case "project":

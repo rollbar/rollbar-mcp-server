@@ -228,6 +228,33 @@ describe.each(eras)(
         }
       });
 
+      it("lets the API decide whether an account token acts as a user", async () => {
+        api.mockResolvedValueOnce(
+          json({
+            err: 0,
+            result: {
+              task_session_id: "run-1",
+              agent_type: "rca",
+              status: "queued",
+            },
+          }),
+        );
+        const mcp = await connect(authInfo("acct-token", "account", ["read"]));
+
+        const result = await mcp.callTool({
+          name: "get-agent-task-status",
+          arguments: { task_session_id: "run-1" },
+        });
+
+        expect(result.isError).toBeFalsy();
+        expect(apiCalls.map((call) => call.url)).toEqual([
+          `${apiBase}/agent_tasks/run-1`,
+        ]);
+        expect(apiCalls[0].headers["X-Rollbar-Access-Token"]).toBe(
+          "acct-token",
+        );
+      });
+
       it("uses a project token for its own project, with no project lookup", async () => {
         api.mockResolvedValueOnce(version());
         const mcp = await connect(authInfo("proj-token", "project", ["read"]));
