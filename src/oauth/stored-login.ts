@@ -52,11 +52,15 @@ export class StoredLogin {
     if (token === null) {
       return null;
     }
+    // A token renewed during this tool call is sent by its later requests
+    // too, rather than each of them being refused first.
+    let current = token;
     return {
       token,
       tokenType: "oauth",
       apiBase: this.apiBase,
-      renew: (rejected) => this.tokens.get(rejected),
+      renew: async (rejected) => (current = await this.tokens.get(rejected)),
+      currentToken: () => current,
     };
   }
 }

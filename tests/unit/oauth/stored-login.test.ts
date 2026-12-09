@@ -66,6 +66,7 @@ describe("StoredLogin", () => {
       tokenType: "oauth",
       apiBase: "https://api.rollbar.com/api/1",
       renew: expect.any(Function),
+      currentToken: expect.any(Function),
     });
     expect(loggedIn.loginCommand).toBe("npx -y @rollbar/mcp-server login");
   });
@@ -106,8 +107,12 @@ describe("StoredLogin", () => {
     await store.write(stored);
 
     const access = await loggedIn.access();
+    expect(access?.currentToken?.()).toBe("access-1");
     await expect(access?.renew?.("access-1")).resolves.toBe("access-2");
     expect(fetchFn).toHaveBeenCalledTimes(1);
+    // The rest of the tool call sends the new token, without being refused
+    // first.
+    expect(access?.currentToken?.()).toBe("access-2");
   });
 
   it("fails, and deletes the login, when the login has ended", async () => {

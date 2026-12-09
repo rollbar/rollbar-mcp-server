@@ -75,6 +75,24 @@ describe("sendWithAccess", () => {
     });
   });
 
+  it("sends the token renewed earlier in the call, so it isn't refused first", async () => {
+    fetchMock.mockResolvedValueOnce(response(200));
+    const renew = vi.fn();
+
+    await sendWithAccess(url, {
+      token: "jwt-1",
+      tokenType: "oauth",
+      renew,
+      currentToken: () => "jwt-2",
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(headersOf(fetchMock.mock.calls[0]).Authorization).toBe(
+      "Bearer jwt-2",
+    );
+    expect(renew).not.toHaveBeenCalled();
+  });
+
   it("returns the 401 when the renewed token is the same one", async () => {
     fetchMock.mockResolvedValueOnce(response(401));
     const renew = vi.fn(async () => "jwt-1");

@@ -3,7 +3,7 @@ import { getUserAgent } from "../config.js";
 
 type RequestAccess = Pick<
   ApiAccess,
-  "token" | "tokenType" | "renew" | "fetch" | "hosted"
+  "token" | "tokenType" | "renew" | "currentToken" | "fetch" | "hosted"
 >;
 
 /**
@@ -41,18 +41,19 @@ export async function sendWithAccess(
         ...authHeaders({ token, tokenType: access.tokenType }),
       },
     });
-  const response = await send(access.token);
+  const token = access.currentToken?.() ?? access.token;
+  const response = await send(token);
   if (response.status !== 401 || !access.renew) {
     return response;
   }
   let renewed: string;
   try {
-    renewed = await access.renew(access.token);
+    renewed = await access.renew(token);
   } catch (error) {
     await response.body?.cancel();
     throw error;
   }
-  if (renewed === access.token) {
+  if (renewed === token) {
     return response;
   }
   await response.body?.cancel();

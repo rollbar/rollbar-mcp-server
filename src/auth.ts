@@ -34,6 +34,11 @@ export interface ApiAccess {
    */
   renew?: (rejected: string) => Promise<string>;
   /**
+   * The token to send now, when `renew` may have replaced `token` earlier in
+   * this tool call: the call's later requests then send the new one at once.
+   */
+  currentToken?: () => string;
+  /**
    * Set when the server is hosted. Its caller doesn't configure tokens, so
    * errors don't say where to.
    */
