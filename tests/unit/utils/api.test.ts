@@ -256,6 +256,51 @@ describe('api utilities', () => {
         ).rejects.toThrow(/sufficient privileges/);
       });
 
+      // A hosted server's caller doesn't configure tokens: it's told what the
+      // token needs, not where to set one.
+      it.each([
+        [401, 'get-deployments', 'project', /^.*\(Rollbar refused the access token\.\)$/],
+        [403, 'list-projects', 'account', /requires an account or user token/],
+        [403, 'get-agent-task-status', 'user', /Reading agent tasks requires a personal account token/],
+        [403, 'send-resolve-feedback', 'user', /Sending Resolve feedback requires/],
+        [403, 'start-rca', 'user', /Starting agent tasks requires/],
+        [403, 'post-item-comment', 'user', /Posting requires/],
+        [401, 'get-deployments', 'oauth', /Authorize this MCP client with Rollbar again/],
+        [403, 'get-deployments', 'oauth', /account chosen when authorizing/],
+      ] as const)('gives a hosted %i from %s with a %s token no setup advice', async (status, tool, tokenType, hint) => {
+        fetchMock.mockResolvedValueOnce({
+          ok: false,
+          status,
+          statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+          text: vi.fn().mockResolvedValueOnce('')
+        });
+        const url = tool === 'list-projects' ? 'https://api.rollbar.com/api/1/projects' : testUrl;
+
+        const error = await makeRollbarRequest(url, tool, {
+          token: 'test-token',
+          tokenType,
+          hosted: true,
+        }).catch((caught: Error) => caught);
+
+        expect(error.message).toMatch(hint);
+        expect(error.message).not.toMatch(/Configure|ROLLBAR_|rollbar-mcp\.json|Log in/);
+      });
+
+      it('keeps the setup advice for a local server', async () => {
+        fetchMock.mockResolvedValueOnce({
+          ok: false,
+          status: 403,
+          statusText: 'Forbidden',
+          text: vi.fn().mockResolvedValueOnce('')
+        });
+
+        await expect(
+          makeRollbarRequest(testUrl, 'post-item-comment', { token: 'test-token', tokenType: 'user' })
+        ).rejects.toThrow(
+          'Posting requires a user-scoped account token with read and write scope and comment permission on the selected project. Configure userToken / ROLLBAR_USER_ACCESS_TOKEN; project and account-wide tokens cannot post comments.'
+        );
+      });
+
       it('does not add a hint for non-auth error statuses', async () => {
         fetchMock.mockResolvedValueOnce({
           ok: false,

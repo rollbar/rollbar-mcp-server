@@ -23,7 +23,7 @@ export function registerPostItemCommentTool(
     "post-item-comment",
     {
       description:
-        "Post a comment as the connected Rollbar user. Requires a configured user token with read and write scope and project comment permission. May notify subscribers. The backend limits the full stored comment data to 65,535 bytes. Do not automatically retry an uncertain result: this operation is not idempotent.",
+        "Post a comment as the connected Rollbar user. Requires a Rollbar user (a login or a user-scoped account token) with read and write scope and project comment permission. May notify subscribers. The backend limits the full stored comment data to 65,535 bytes. Do not automatically retry an uncertain result: this operation is not idempotent.",
       inputSchema: z.object({
         ...itemSelectorParams,
         project: buildProjectParam(rollbarAuth),

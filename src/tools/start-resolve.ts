@@ -11,7 +11,7 @@ export function registerStartResolveTool(
     "start-resolve",
     {
       description:
-        "Start asynchronous Resolve work from a suitable completed RCA run in the same Rollbar account. Requires a configured user-scoped account token with write scope and collab permission on the RCA projects. Consumes credits and returns a new task_session_id. Do not automatically retry an uncertain result: this operation is not idempotent.",
+        "Start asynchronous Resolve work from a suitable completed RCA run in the same Rollbar account. Requires a Rollbar user (a login or a user-scoped account token) with write scope and collab permission on the RCA projects. Consumes credits and returns a new task_session_id. Do not automatically retry an uncertain result: this operation is not idempotent.",
       inputSchema: z.object({
         rca_task_session_id: z
           .string()

@@ -52,6 +52,12 @@ export interface ToolOptions {
    */
   scopeChallenges?: boolean;
   /**
+   * Whether the caller can't act as a Rollbar user, as a hosted project
+   * token can't. The tools that need one (USER_TOOLS) are then left out,
+   * since they could only fail.
+   */
+  withoutUser?: boolean;
+  /**
    * Never write to the server's disk or keep replays between requests:
    * get-replay only returns a resource link.
    */
@@ -89,6 +95,17 @@ const TOOLS: Record<ToolName, Register> = {
   "list-agent-tasks": registerListAgentTasksTool,
   "send-resolve-feedback": registerSendResolveFeedbackTool,
 };
+
+// The tools that act as the Rollbar user, which needs a login or a
+// user-scoped token.
+const USER_TOOLS: ReadonlySet<ToolName> = new Set<ToolName>([
+  "post-item-comment",
+  "start-rca",
+  "start-resolve",
+  "get-agent-task-status",
+  "list-agent-tasks",
+  "send-resolve-feedback",
+]);
 
 type Handler = (...args: unknown[]) => Promise<CallToolResult>;
 
@@ -132,11 +149,14 @@ export function registerAllTools(
   rollbarAuth: RollbarAuth,
   options: ToolOptions = {},
 ) {
-  const { scopes, scopeChallenges, onToolCall } = options;
+  const { scopes, scopeChallenges, withoutUser, onToolCall } = options;
   for (const [name, register] of Object.entries(TOOLS) as Array<
     [ToolName, Register]
   >) {
     if (scopes && !scopeChallenges && missingScopes(name, scopes).length > 0) {
+      continue;
+    }
+    if (withoutUser && USER_TOOLS.has(name)) {
       continue;
     }
     const tool = register(server, rollbarAuth, options);

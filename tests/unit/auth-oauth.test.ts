@@ -84,6 +84,38 @@ describe("RollbarAuth with an OAuth login", () => {
     ).resolves.toEqual({ ...loginAccess, projectId: 1 });
   });
 
+  it("says what a user-only tool needs, without setup advice, when hosted", async () => {
+    const auth = new RollbarAuth(
+      {
+        projects: [{ name: "default", token: "proj", apiBase: configuredApiBase }],
+        apiBase: configuredApiBase,
+      },
+      { hosted: true },
+    );
+
+    const error = await auth
+      .resolveUserAuthContext("read")
+      .catch((caught: Error) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe(
+      "This operation requires a Rollbar user: an OAuth access token or a user-scoped account token, with read scope. A project token can't act as a user.",
+    );
+  });
+
+  it("marks a hosted server's access, so errors give no setup advice", async () => {
+    const auth = new RollbarAuth(
+      { projects: [], userToken: "user-token", apiBase: configuredApiBase },
+      { hosted: true },
+    );
+
+    await expect(auth.resolveUserAuthContext()).resolves.toEqual({
+      token: "user-token",
+      tokenType: "user",
+      apiBase: configuredApiBase,
+      hosted: true,
+    });
+  });
+
   it("uses the configured tokens when nobody is logged in", async () => {
     const auth = new RollbarAuth(projectTokens, {
       oauth: source(async () => null),

@@ -18,6 +18,15 @@ import { __resetProjectsCacheForTests } from "../../src/utils/projects-cache.js"
 const mcpUrl = "https://api.rollbar.test/mcp";
 const apiBase = "http://127.0.0.1:3000/api/1";
 const allTools = Object.keys(TOOL_SCOPES).sort();
+// The tools that act as the Rollbar user.
+const userTools = [
+  "get-agent-task-status",
+  "list-agent-tasks",
+  "post-item-comment",
+  "send-resolve-feedback",
+  "start-rca",
+  "start-resolve",
+];
 const writeTools = [
   "post-item-comment",
   "send-resolve-feedback",
@@ -208,6 +217,35 @@ describe.each(eras)(
         expect(tools.map((tool) => tool.name).sort()).toEqual(
           allTools.filter((name) => !writeTools.includes(name)),
         );
+      });
+
+      it("leaves out the tools that act as a user, for a project token", async () => {
+        const mcp = await connect(
+          authInfo("proj-token", "project", ["read", "write"]),
+        );
+
+        const { tools } = await mcp.listTools();
+
+        expect(tools.map((tool) => tool.name).sort()).toEqual(
+          allTools.filter((name) => !userTools.includes(name)),
+        );
+      });
+
+      it("tells the caller what its token needs, without local setup advice", async () => {
+        api.mockResolvedValueOnce(json({ err: 1, message: "Forbidden" }, 403));
+        const mcp = await connect(authInfo("acct-token", "account", ["read"]));
+
+        const result = await mcp.callTool({
+          name: "get-agent-task-status",
+          arguments: { task_session_id: "run-1" },
+        });
+
+        expect(result.isError).toBe(true);
+        const [content] = result.content as Array<{ text: string }>;
+        expect(content.text).toContain(
+          "Reading agent tasks requires a personal account token",
+        );
+        expect(content.text).not.toMatch(/Configure|ROLLBAR_|rollbar-mcp/);
       });
 
       it("sends an account token in X-Rollbar-Access-Token", async () => {

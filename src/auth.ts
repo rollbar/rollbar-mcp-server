@@ -33,6 +33,11 @@ export interface ApiAccess {
    * can get one; the request is then retried once.
    */
   renew?: (rejected: string) => Promise<string>;
+  /**
+   * Set when the server is hosted. Its caller doesn't configure tokens, so
+   * errors don't say where to.
+   */
+  hosted?: boolean;
 }
 
 /** Where an OAuth access token comes from: the stored login, or the caller. */
@@ -54,6 +59,8 @@ export interface RollbarAuthOptions {
   loggedIn?: boolean;
   /** Sends the requests made with configured tokens. */
   fetch?: FetchLike;
+  /** Whether the server is hosted: see ApiAccess.hosted. */
+  hosted?: boolean;
 }
 
 export interface AuthContext extends ApiAccess {
@@ -145,6 +152,7 @@ export class RollbarAuth {
 
   private readonly oauth?: OAuthSource;
   private readonly fetch?: FetchLike;
+  private readonly hosted: boolean;
 
   private readonly accountAuth?: {
     token: string;
@@ -171,6 +179,7 @@ export class RollbarAuth {
       Boolean(this.accountAuth) || Boolean(options.loggedIn);
     this.oauth = options.oauth;
     this.fetch = options.fetch;
+    this.hosted = options.hosted ?? false;
     this.apiBase = credentials.apiBase;
     this.isLegacyEnvToken = credentials.isLegacyEnvToken ?? false;
   }
@@ -186,6 +195,7 @@ export class RollbarAuth {
       tokenType,
       apiBase,
       ...(this.fetch && { fetch: this.fetch }),
+      ...(this.hosted && { hosted: true }),
     };
   }
 
@@ -245,7 +255,9 @@ export class RollbarAuth {
     }
     if (this.accountAuth?.tokenType !== "user") {
       throw new Error(
-        `This operation requires a user-scoped account token. Set userToken in .rollbar-mcp.json or ROLLBAR_USER_ACCESS_TOKEN with ${scope} scope${scope === "write" ? " (and read scope for tools that resolve a project)" : ""}.`,
+        this.hosted
+          ? `This operation requires a Rollbar user: an OAuth access token or a user-scoped account token, with ${scope} scope. A project token can't act as a user.`
+          : `This operation requires a user-scoped account token. Set userToken in .rollbar-mcp.json or ROLLBAR_USER_ACCESS_TOKEN with ${scope} scope${scope === "write" ? " (and read scope for tools that resolve a project)" : ""}.`,
       );
     }
     return this.access(this.accountAuth.token, "user", this.apiBase);

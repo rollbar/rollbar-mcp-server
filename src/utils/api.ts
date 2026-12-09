@@ -1,7 +1,10 @@
 import type { ApiAccess } from "../auth.js";
 import { getUserAgent } from "../config.js";
 
-type RequestAccess = Pick<ApiAccess, "token" | "tokenType" | "renew" | "fetch">;
+type RequestAccess = Pick<
+  ApiAccess,
+  "token" | "tokenType" | "renew" | "fetch" | "hosted"
+>;
 
 /**
  * The header that carries a token to the API. A request carries exactly one:
@@ -54,26 +57,45 @@ export async function sendWithAccess(
 // naming the most likely cause instead of leaving the caller with a bare
 // "Unauthorized"/"Forbidden". This is best-effort guidance based on the
 // endpoint and tool involved — it never changes the underlying error.
+//
+// A hosted server's caller doesn't configure tokens, so it's told what the
+// token needs, but not where to set one.
 function buildAuthErrorHint(
   status: number,
   url: string,
   toolName: string,
-  tokenType: ApiAccess["tokenType"],
+  { tokenType, hosted = false }: Pick<ApiAccess, "tokenType" | "hosted">,
 ): string {
   const isProjectsEndpoint = /\/projects(\?|$)/.test(url);
+  const needs = (need: string, configure: string, cannot: string) =>
+    hosted
+      ? `${need}; ${cannot}.`
+      : `${need}. Configure ${configure}; ${cannot}.`;
+  const userToken = "userToken / ROLLBAR_USER_ACCESS_TOKEN";
 
   if (tokenType === "oauth") {
+    if (hosted) {
+      return status === 401
+        ? "Rollbar refused the OAuth access token. Authorize this MCP client with Rollbar again."
+        : "The Rollbar user doesn't have permission for this in the account chosen when authorizing, or the token lacks the scope it needs (read for reading, write for changes).";
+    }
     return status === 401
       ? "Rollbar refused the OAuth access token. Log in to Rollbar again."
       : "The logged-in Rollbar user doesn't have permission for this in the account chosen at login, or the login lacks the scope it needs (read for reading, write for changes).";
   }
 
   if (status === 403 && isProjectsEndpoint) {
-    return "Project discovery requires an account or user token with read scope and access to the account. Configure accountToken / ROLLBAR_ACCOUNT_ACCESS_TOKEN or userToken / ROLLBAR_USER_ACCESS_TOKEN; project tokens cannot list account projects.";
+    return needs(
+      "Project discovery requires an account or user token with read scope and access to the account",
+      "accountToken / ROLLBAR_ACCOUNT_ACCESS_TOKEN or userToken / ROLLBAR_USER_ACCESS_TOKEN",
+      "project tokens cannot list account projects",
+    );
   }
 
   if (status === 401) {
-    return "The Rollbar access token appears to be invalid or expired. Check ROLLBAR_ACCESS_TOKEN / ROLLBAR_ACCOUNT_ACCESS_TOKEN / ROLLBAR_USER_ACCESS_TOKEN (or the token in your .rollbar-mcp.json config).";
+    return hosted
+      ? "Rollbar refused the access token."
+      : "The Rollbar access token appears to be invalid or expired. Check ROLLBAR_ACCESS_TOKEN / ROLLBAR_ACCOUNT_ACCESS_TOKEN / ROLLBAR_USER_ACCESS_TOKEN (or the token in your .rollbar-mcp.json config).";
   }
 
   if (status === 403) {
@@ -81,16 +103,32 @@ function buildAuthErrorHint(
       toolName === "get-agent-task-status" ||
       toolName === "list-agent-tasks"
     ) {
-      return "Reading agent tasks requires a personal account token with read scope, view access to the account and every project in the run, and AI features enabled for the account. Configure userToken / ROLLBAR_USER_ACCESS_TOKEN; project and account-wide tokens cannot read agent tasks.";
+      return needs(
+        "Reading agent tasks requires a personal account token with read scope, view access to the account and every project in the run, and AI features enabled for the account",
+        userToken,
+        "project and account-wide tokens cannot read agent tasks",
+      );
     }
     if (toolName === "send-resolve-feedback") {
-      return "Sending Resolve feedback requires a personal account token with write scope, collab permission on every project in the run, and AI features enabled for the account. Configure userToken / ROLLBAR_USER_ACCESS_TOKEN; project and account-wide tokens cannot send Resolve feedback.";
+      return needs(
+        "Sending Resolve feedback requires a personal account token with write scope, collab permission on every project in the run, and AI features enabled for the account",
+        userToken,
+        "project and account-wide tokens cannot send Resolve feedback",
+      );
     }
     if (toolName === "start-rca" || toolName === "start-resolve") {
-      return "Starting agent tasks requires a user-scoped account token with write scope and collab permission on the task's projects. Configure userToken / ROLLBAR_USER_ACCESS_TOKEN; project and account-wide tokens cannot start agent tasks.";
+      return needs(
+        "Starting agent tasks requires a user-scoped account token with write scope and collab permission on the task's projects",
+        userToken,
+        "project and account-wide tokens cannot start agent tasks",
+      );
     }
     if (toolName === "post-item-comment") {
-      return "Posting requires a user-scoped account token with read and write scope and comment permission on the selected project. Configure userToken / ROLLBAR_USER_ACCESS_TOKEN; project and account-wide tokens cannot post comments.";
+      return needs(
+        "Posting requires a user-scoped account token with read and write scope and comment permission on the selected project",
+        userToken,
+        "project and account-wide tokens cannot post comments",
+      );
     }
     if (toolName === "get-metrics") {
       return "The Metrics API requires the account's Advanced package, and a read-scope token that can read the selected projects.";
@@ -139,12 +177,7 @@ export async function makeRollbarRequest<T>(
     }
 
     if (response.status === 401 || response.status === 403) {
-      const hint = buildAuthErrorHint(
-        response.status,
-        url,
-        toolName,
-        access.tokenType,
-      );
+      const hint = buildAuthErrorHint(response.status, url, toolName, access);
       if (hint) {
         errorMessage += ` (${hint})`;
       }

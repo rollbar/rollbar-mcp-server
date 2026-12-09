@@ -114,11 +114,16 @@ function authFor(
         token,
         tokenType: "oauth",
         apiBase,
+        hosted: true,
         ...(fetch && { fetch }),
       };
       return new RollbarAuth(
         { projects: [], apiBase },
-        { oauth: { access: () => Promise.resolve(access) }, loggedIn: true },
+        {
+          oauth: { access: () => Promise.resolve(access) },
+          loggedIn: true,
+          hosted: true,
+        },
       );
     }
     case "user":
@@ -129,14 +134,14 @@ function authFor(
       // account token's user, so it can't say which it is.
       return new RollbarAuth(
         { projects: [], userToken: token, apiBase },
-        { fetch },
+        { fetch, hosted: true },
       );
     case "project":
       // A project token reaches only its own project, so the project param
       // can be left out.
       return new RollbarAuth(
         { projects: [{ name: "default", token, apiBase }], apiBase },
-        { fetch },
+        { fetch, hosted: true },
       );
   }
 }
@@ -147,7 +152,8 @@ function authFor(
  * - An OAuth caller sees every tool, and calling one its token lacks a scope
  *   for gets a 403 insufficient_scope challenge, so the client can ask the
  *   user for it. An API token can't get more scopes, so tools it lacks a
- *   scope for are left out.
+ *   scope for are left out, and so are the tools that act as a user, for a
+ *   project token.
  * - Nothing is written to disk, and replays aren't kept in memory.
  */
 export function createHostedServer(
@@ -163,6 +169,9 @@ export function createHostedServer(
     hosted: true,
     scopes: caller.scopes,
     scopeChallenges: caller.tokenType === "oauth",
+    // A project token has no user, so the tools that act as one could only
+    // fail.
+    withoutUser: caller.tokenType === "project",
     onToolCall:
       onToolCall &&
       ((event) =>
