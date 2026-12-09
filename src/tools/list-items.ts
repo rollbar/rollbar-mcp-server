@@ -13,7 +13,7 @@ export function registerListItemsTool(
   server: McpServer,
   rollbarAuth: RollbarAuth,
 ) {
-  server.registerTool(
+  return server.registerTool(
     "list-items",
     {
       description:

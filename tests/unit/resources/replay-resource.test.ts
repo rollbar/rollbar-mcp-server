@@ -133,10 +133,16 @@ describe('read replay resource handler', () => {
     expect(result.contents[0].mimeType).toBe('application/json');
   });
 
+  const testAccess = {
+    token: 'test-token',
+    tokenType: 'project' as const,
+    apiBase: 'https://api.rollbar.com/api/1',
+  };
+
   it('returns cached data without calling API again', async () => {
     const uri = new URL(replayUri);
 
-    replayModule.cacheReplayData(replayUri, { cached: true });
+    replayModule.cacheReplayData(replayUri, testAccess, { cached: true });
 
     const result = await readCallback(uri, {
       environment,
@@ -146,6 +152,44 @@ describe('read replay resource handler', () => {
 
     expect(makeRollbarRequestMock).not.toHaveBeenCalled();
     expect(result.contents[0].text).toBe(JSON.stringify({ cached: true }));
+  });
+
+  it("never serves a replay cached for another caller's token", async () => {
+    // A replay no other test has cached.
+    const otherReplayId = 'replay-for-another-caller';
+    const otherUri = replayModule.buildReplayResourceUri(
+      environment,
+      sessionId,
+      otherReplayId
+    );
+    replayModule.cacheReplayData(
+      otherUri,
+      { ...testAccess, token: 'someone-elses-token' },
+      { cached: true },
+    );
+
+    const result = await readCallback(new URL(otherUri), {
+      environment,
+      sessionId,
+      replayId: otherReplayId
+    });
+
+    expect(makeRollbarRequestMock).toHaveBeenCalledTimes(1);
+    expect(result.contents[0].text).not.toBe(JSON.stringify({ cached: true }));
+  });
+
+  it('fetches on every read, and keeps nothing, when hosted', async () => {
+    const hostedServer = { registerResource: resourceSpy } as any;
+    replayModule.registerReplayResource(hostedServer, rollbarAuth, {
+      cache: false,
+    });
+    const uri = new URL(replayUri);
+    replayModule.cacheReplayData(replayUri, testAccess, { cached: true });
+
+    await readCallback(uri, { environment, sessionId, replayId });
+    await readCallback(uri, { environment, sessionId, replayId });
+
+    expect(makeRollbarRequestMock).toHaveBeenCalledTimes(2);
   });
 
   it('throws for invalid URIs', async () => {

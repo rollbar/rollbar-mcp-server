@@ -19,7 +19,7 @@ export function registerPostItemCommentTool(
   server: McpServer,
   rollbarAuth: RollbarAuth,
 ) {
-  server.registerTool(
+  return server.registerTool(
     "post-item-comment",
     {
       description:

@@ -7,7 +7,7 @@ export function registerStartRcaTool(
   server: McpServer,
   rollbarAuth: RollbarAuth,
 ) {
-  server.registerTool(
+  return server.registerTool(
     "start-rca",
     {
       description:

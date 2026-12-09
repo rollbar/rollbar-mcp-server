@@ -15,10 +15,25 @@ interface CacheEntry {
   fetchPromise?: Promise<RollbarProject[]>;
 }
 
-// Cache is keyed by `${apiBase}::${token}` so multiple account tokens (in
-// theory) or api bases don't collide, and is intentionally process-lifetime:
-// we never refetch on our own initiative, only on an explicit lookup miss.
+// Cache is keyed by `${apiBase}::${token}` so different tokens or api bases
+// don't collide, and is intentionally process-lifetime: we never refetch on
+// our own initiative, only on an explicit lookup miss.
 const cache = new Map<string, CacheEntry>();
+
+// A hosted server sees a new token for every caller, and an OAuth access
+// token lasts 15 minutes, so the oldest tokens' entries are dropped past
+// this many.
+const MAX_CACHED_TOKENS = 1000;
+
+function remember(key: string, entry: CacheEntry): void {
+  cache.delete(key);
+  cache.set(key, entry);
+  while (cache.size > MAX_CACHED_TOKENS) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+}
 
 function cacheKey(access: ApiAccess): string {
   return `${access.apiBase}::${access.token}`;
@@ -58,17 +73,17 @@ async function getOrFetch(
     const fetchPromise = fetchProjects(access);
     const previousProjects = entry?.projects ?? [];
     entry = { projects: previousProjects, fetchPromise };
-    cache.set(key, entry);
+    remember(key, entry);
     try {
       const projects = await fetchPromise;
-      cache.set(key, { projects });
+      remember(key, { projects });
       return projects;
     } catch (error) {
       // Fetch failed: drop the rejected promise from the cache so the next
       // call retries against the API instead of replaying this same
       // rejection forever, while preserving any previously successful
       // project list for the caller to fall back on.
-      cache.set(key, { projects: previousProjects });
+      remember(key, { projects: previousProjects });
       throw error;
     }
   }
@@ -156,6 +171,11 @@ export async function resolveProjectId(
   throw new Error(
     `Unknown project "${project}". Available: ${refreshed.map((p) => p.name).join(", ")}`,
   );
+}
+
+/** Test-only: how many tokens have an entry. */
+export function __cachedTokenCountForTests(): number {
+  return cache.size;
 }
 
 /** Test-only helper to reset the process-lifetime cache between tests. */

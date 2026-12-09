@@ -1,0 +1,320 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  Client,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
+import type { AuthInfo } from "@modelcontextprotocol/server";
+import {
+  createHostedHandler,
+  type HostedOptions,
+  TOOL_SCOPES,
+} from "../../src/hosted.js";
+import { __resetProjectsCacheForTests } from "../../src/utils/projects-cache.js";
+
+// The hosted handler as moxapi will use it: each MCP request comes with the
+// caller moxapi verified, and the tools' API requests go through the fetch
+// moxapi passes in. Nothing else is substituted.
+
+const mcpUrl = "https://api.rollbar.test/mcp";
+const apiBase = "http://127.0.0.1:3000/api/1";
+const allTools = Object.keys(TOOL_SCOPES).sort();
+const writeTools = [
+  "post-item-comment",
+  "send-resolve-feedback",
+  "start-rca",
+  "start-resolve",
+  "update-item",
+];
+
+type ApiCall = {
+  url: string;
+  headers: Record<string, string>;
+  request?: Request;
+};
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function authInfo(
+  token: string,
+  tokenType: string,
+  scopes: string[],
+): AuthInfo {
+  return {
+    token,
+    clientId: "test-client",
+    scopes,
+    resourceMetadataUrl:
+      "https://api.rollbar.test/.well-known/oauth-protected-resource/mcp",
+    extra: { tokenType },
+  };
+}
+
+// Each era: a 2025-era client is served statelessly, a 2026-07-28 one with
+// the per-request envelope.
+const eras = [
+  { era: "2025-11-25", versionNegotiation: undefined },
+  {
+    era: "2026-07-28",
+    versionNegotiation: { mode: { pin: "2026-07-28" } },
+  },
+] as const;
+
+describe.each(eras)(
+  "hosted MCP handler, $era",
+  ({ era, versionNegotiation }) => {
+    let apiCalls: ApiCall[];
+    let mcpVersions: Array<string | null>;
+    let api: ReturnType<typeof vi.fn>;
+    let responses: Response[];
+    let client: Client | undefined;
+    let onToolCall: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      __resetProjectsCacheForTests();
+      apiCalls = [];
+      mcpVersions = [];
+      responses = [];
+      api = vi.fn();
+      onToolCall = vi.fn();
+      // The tools must never fall back to the global fetch.
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() => {
+          throw new Error("global fetch called");
+        }),
+      );
+    });
+
+    afterEach(async () => {
+      await client?.close();
+      client = undefined;
+      vi.unstubAllGlobals();
+      // Every request after the opening one used the era under test.
+      expect(mcpVersions.at(-1)).toBe(era);
+    });
+
+    async function connect(
+      caller: AuthInfo,
+      options: Partial<HostedOptions> = {},
+    ) {
+      const handler = createHostedHandler({
+        apiBase: `${apiBase}/`,
+        fetch: async (url, init, request) => {
+          apiCalls.push({
+            url,
+            headers: init?.headers as Record<string, string>,
+            request,
+          });
+          return api(url, init);
+        },
+        onToolCall,
+        ...options,
+      });
+      client = new Client(
+        { name: "hosted-test", version: "1.0.0" },
+        versionNegotiation ? { versionNegotiation } : {},
+      );
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(mcpUrl), {
+          requestInit: {
+            headers: { "X-Real-IP": "203.0.113.9" },
+          },
+          fetch: async (url, init) => {
+            const request = new Request(url, init);
+            if (request.method === "POST") {
+              mcpVersions.push(request.headers.get("MCP-Protocol-Version"));
+            }
+            const response = await handler.fetch(request, {
+              authInfo: caller,
+            });
+            responses.push(response.clone());
+            return response;
+          },
+        }),
+      );
+      return client;
+    }
+
+    const oneProject = () =>
+      json({ err: 0, result: [{ id: 7, name: "backend", status: "enabled" }] });
+    const version = () => json({ err: 0, result: { version: "abc123" } });
+
+    describe("an OAuth caller", () => {
+      it("lists every tool and calls the API with the caller's token as Bearer", async () => {
+        api
+          .mockResolvedValueOnce(oneProject())
+          .mockResolvedValueOnce(version());
+        const mcp = await connect(
+          authInfo("jwt-1", "oauth", ["read", "write"]),
+        );
+
+        const { tools } = await mcp.listTools();
+        expect(tools.map((tool) => tool.name).sort()).toEqual(allTools);
+
+        const result = await mcp.callTool({
+          name: "get-version",
+          arguments: { version: "abc123" },
+        });
+        expect(result.isError).toBeFalsy();
+        expect(apiCalls.map((call) => call.url)).toEqual([
+          `${apiBase}/projects`,
+          `${apiBase}/versions/abc123?environment=production&project_id=7`,
+        ]);
+        for (const call of apiCalls) {
+          expect(call.headers.Authorization).toBe("Bearer jwt-1");
+          expect(call.headers).not.toHaveProperty("X-Rollbar-Access-Token");
+          // The host gets the MCP request, to copy its client address.
+          expect(call.request?.headers.get("X-Real-IP")).toBe("203.0.113.9");
+        }
+      });
+
+      it("answers a tool its token lacks a scope for with a 403 scope challenge, before the tool runs", async () => {
+        const mcp = await connect(authInfo("jwt-1", "oauth", ["read"]));
+
+        const { tools } = await mcp.listTools();
+        expect(tools.map((tool) => tool.name).sort()).toEqual(allTools);
+
+        await expect(
+          mcp.callTool({
+            name: "update-item",
+            arguments: { itemId: 1, status: "resolved" },
+          }),
+        ).rejects.toThrow();
+        const refused = responses.at(-1)!;
+        expect(refused.status).toBe(403);
+        const challenge = refused.headers.get("WWW-Authenticate") ?? "";
+        expect(challenge).toMatch(/^Bearer /);
+        expect(challenge).toContain('error="insufficient_scope"');
+        expect(challenge).toContain('scope="read write"');
+        expect(challenge).toContain(
+          'resource_metadata="https://api.rollbar.test/.well-known/oauth-protected-resource/mcp"',
+        );
+        expect(api).not.toHaveBeenCalled();
+        expect(onToolCall).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("an API token caller", () => {
+      it("leaves out the tools its scopes don't allow", async () => {
+        const mcp = await connect(authInfo("acct-token", "account", ["read"]));
+
+        const { tools } = await mcp.listTools();
+
+        expect(tools.map((tool) => tool.name).sort()).toEqual(
+          allTools.filter((name) => !writeTools.includes(name)),
+        );
+      });
+
+      it("sends an account token in X-Rollbar-Access-Token", async () => {
+        api
+          .mockResolvedValueOnce(oneProject())
+          .mockResolvedValueOnce(version());
+        const mcp = await connect(authInfo("acct-token", "account", ["read"]));
+
+        await mcp.callTool({
+          name: "get-version",
+          arguments: { version: "abc123" },
+        });
+
+        expect(apiCalls).toHaveLength(2);
+        for (const call of apiCalls) {
+          expect(call.headers["X-Rollbar-Access-Token"]).toBe("acct-token");
+          expect(call.headers).not.toHaveProperty("Authorization");
+        }
+      });
+
+      it("uses a project token for its own project, with no project lookup", async () => {
+        api.mockResolvedValueOnce(version());
+        const mcp = await connect(authInfo("proj-token", "project", ["read"]));
+
+        const result = await mcp.callTool({
+          name: "get-version",
+          arguments: { version: "abc123" },
+        });
+
+        expect(result.isError).toBeFalsy();
+        expect(apiCalls.map((call) => call.url)).toEqual([
+          `${apiBase}/versions/abc123?environment=production`,
+        ]);
+        expect(apiCalls[0].headers["X-Rollbar-Access-Token"]).toBe(
+          "proj-token",
+        );
+      });
+    });
+
+    it("serves each request with its own caller's token", async () => {
+      api.mockImplementation(async () => oneProject());
+      const first = await connect(authInfo("jwt-a", "oauth", ["read"]));
+      await first.callTool({ name: "list-projects", arguments: {} });
+      await first.close();
+      const second = await connect(authInfo("acct-b", "account", ["read"]));
+      await second.callTool({ name: "list-projects", arguments: {} });
+
+      expect(apiCalls.map((call) => call.headers)).toEqual([
+        expect.objectContaining({ Authorization: "Bearer jwt-a" }),
+        expect.objectContaining({ "X-Rollbar-Access-Token": "acct-b" }),
+      ]);
+    });
+
+    it("never writes a replay to disk, and fetches it again for every read", async () => {
+      const replay = () => json({ err: 0, result: { events: [] } });
+      api
+        .mockResolvedValueOnce(oneProject())
+        .mockResolvedValueOnce(replay())
+        .mockResolvedValueOnce(oneProject())
+        .mockResolvedValueOnce(replay());
+      const mcp = await connect(authInfo("jwt-1", "oauth", ["read"]));
+
+      const { tools } = await mcp.listTools();
+      const getReplay = tools.find((tool) => tool.name === "get-replay");
+      const delivery = (
+        getReplay?.inputSchema.properties as Record<string, { enum?: string[] }>
+      ).delivery;
+      expect(delivery.enum).toEqual(["resource"]);
+
+      const result = await mcp.callTool({
+        name: "get-replay",
+        arguments: {
+          environment: "production",
+          sessionId: "s1",
+          replayId: "r1",
+        },
+      });
+      expect(result.isError).toBeFalsy();
+      const link = result.content.find(
+        (entry) => entry.type === "resource_link",
+      );
+      expect(link).toMatchObject({ uri: "rollbar://replay/production/s1/r1" });
+
+      await mcp.readResource({ uri: "rollbar://replay/production/s1/r1" });
+      expect(
+        apiCalls.filter((call) => call.url.includes("/replay/")),
+      ).toHaveLength(2);
+    });
+
+    it("reports each tool call to the host", async () => {
+      api.mockResolvedValueOnce(json({ err: 1, message: "Nope" }, 403));
+      const caller = authInfo("proj-token", "project", ["read"]);
+      const mcp = await connect(caller);
+
+      await mcp.callTool({
+        name: "get-version",
+        arguments: { version: "abc123" },
+      });
+
+      expect(onToolCall).toHaveBeenCalledTimes(1);
+      expect(onToolCall).toHaveBeenCalledWith({
+        tool: "get-version",
+        outcome: "error",
+        durationMs: expect.any(Number),
+        error: expect.stringContaining("Rollbar API error: Nope (HTTP 403"),
+        authInfo: caller,
+      });
+    });
+  },
+);

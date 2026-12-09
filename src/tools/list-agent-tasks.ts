@@ -7,7 +7,7 @@ export function registerListAgentTasksTool(
   server: McpServer,
   rollbarAuth: RollbarAuth,
 ) {
-  server.registerTool(
+  return server.registerTool(
     "list-agent-tasks",
     {
       description:

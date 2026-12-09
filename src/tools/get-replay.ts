@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { RollbarAuth } from "../auth.js";
+import type { ToolOptions } from "./index.js";
 import { buildProjectParam } from "../utils/project-params.js";
 import {
   buildReplayResourceUri,
@@ -56,8 +57,21 @@ async function writeReplayToFile(
 export function registerGetReplayTool(
   server: McpServer,
   rollbarAuth: RollbarAuth,
+  { hosted = false }: ToolOptions = {},
 ) {
-  server.registerTool(
+  // A hosted server never writes to its own disk.
+  const delivery = hosted
+    ? z
+        .enum(["resource"])
+        .optional()
+        .describe(
+          "How to return the replay payload: 'resource' (the default) returns a rollbar:// link.",
+        )
+    : DELIVERY_MODE.optional().describe(
+        "How to return the replay payload. Defaults to 'file' (writes JSON to a temp file); 'resource' returns a rollbar:// link.",
+      );
+
+  return server.registerTool(
     "get-replay",
     {
       description: "Get replay data for a specific session replay in Rollbar",
@@ -71,14 +85,12 @@ export function registerGetReplayTool(
           .min(1)
           .describe("Session identifier that owns the replay"),
         replayId: z.string().min(1).describe("Replay identifier to retrieve"),
-        delivery: DELIVERY_MODE.optional().describe(
-          "How to return the replay payload. Defaults to 'file' (writes JSON to a temp file); 'resource' returns a rollbar:// link.",
-        ),
+        delivery,
         project: buildProjectParam(rollbarAuth),
       }),
     },
     async ({ environment, sessionId, replayId, delivery, project }) => {
-      const deliveryMode = delivery ?? "file";
+      const deliveryMode = delivery ?? (hosted ? "resource" : "file");
       const auth = await rollbarAuth.resolveAuthContext(project);
 
       if (deliveryMode === "resource") {
@@ -102,7 +114,9 @@ export function registerGetReplayTool(
         replayId,
       );
 
-      cacheReplayData(resourceUri, replayData);
+      if (!hosted) {
+        cacheReplayData(resourceUri, auth, replayData);
+      }
 
       if (deliveryMode === "file") {
         const filePath = await writeReplayToFile(

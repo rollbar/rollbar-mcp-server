@@ -20,7 +20,7 @@ export function registerListItemEventsTool(
   server: McpServer,
   rollbarAuth: RollbarAuth,
 ) {
-  server.registerTool(
+  return server.registerTool(
     "list-item-events",
     {
       description:

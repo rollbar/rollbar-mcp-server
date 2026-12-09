@@ -15,7 +15,7 @@ export function registerGetItemDetailsTool(
   server: McpServer,
   rollbarAuth: RollbarAuth,
 ) {
-  server.registerTool(
+  return server.registerTool(
     "get-item-details",
     {
       description: "Get item details for a Rollbar item",

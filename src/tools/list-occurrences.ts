@@ -37,7 +37,7 @@ export function registerListOccurrencesTool(
   server: McpServer,
   rollbarAuth: RollbarAuth,
 ) {
-  server.registerTool(
+  return server.registerTool(
     "list-occurrences",
     {
       description: "List occurrences (instances) for a Rollbar item by counter",

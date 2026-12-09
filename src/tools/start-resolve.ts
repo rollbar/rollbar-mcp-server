@@ -7,7 +7,7 @@ export function registerStartResolveTool(
   server: McpServer,
   rollbarAuth: RollbarAuth,
 ) {
-  server.registerTool(
+  return server.registerTool(
     "start-resolve",
     {
       description:

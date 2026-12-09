@@ -10,7 +10,7 @@ export function registerGetDeploymentsTool(
   server: McpServer,
   rollbarAuth: RollbarAuth,
 ) {
-  server.registerTool(
+  return server.registerTool(
     "get-deployments",
     {
       description: "Get deployments data from Rollbar",

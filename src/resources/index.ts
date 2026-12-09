@@ -5,8 +5,9 @@ import { registerReplayResource } from "./replay-resource.js";
 export function registerAllResources(
   server: McpServer,
   rollbarAuth: RollbarAuth,
+  { hosted = false }: { hosted?: boolean } = {},
 ) {
-  registerReplayResource(server, rollbarAuth);
+  registerReplayResource(server, rollbarAuth, { cache: !hosted });
 }
 
 export {

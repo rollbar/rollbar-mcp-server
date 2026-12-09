@@ -224,7 +224,7 @@ export function registerGetMetricsTool(
   server: McpServer,
   rollbarAuth: RollbarAuth,
 ) {
-  server.registerTool(
+  return server.registerTool(
     "get-metrics",
     {
       description: DESCRIPTION,

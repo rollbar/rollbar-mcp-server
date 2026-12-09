@@ -10,7 +10,7 @@ export function registerUpdateItemTool(
   server: McpServer,
   rollbarAuth: RollbarAuth,
 ) {
-  server.registerTool(
+  return server.registerTool(
     "update-item",
     {
       description:

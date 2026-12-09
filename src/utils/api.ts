@@ -1,7 +1,7 @@
 import type { ApiAccess } from "../auth.js";
 import { getUserAgent } from "../config.js";
 
-type RequestAccess = Pick<ApiAccess, "token" | "tokenType" | "renew">;
+type RequestAccess = Pick<ApiAccess, "token" | "tokenType" | "renew" | "fetch">;
 
 /**
  * The header that carries a token to the API. A request carries exactly one:
@@ -29,8 +29,9 @@ export async function sendWithAccess(
     headers?: Record<string, string>;
   } = {},
 ): Promise<Response> {
+  const fetchFn = access.fetch ?? fetch;
   const send = (token: string) =>
-    fetch(url, {
+    fetchFn(url, {
       ...init,
       headers: {
         ...init.headers,

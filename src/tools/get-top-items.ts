@@ -10,7 +10,7 @@ export function registerGetTopItemsTool(
   server: McpServer,
   rollbarAuth: RollbarAuth,
 ) {
-  server.registerTool(
+  return server.registerTool(
     "get-top-items",
     {
       description: "Get list of top items in the Rollbar project",

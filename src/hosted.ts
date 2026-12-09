@@ -1,0 +1,173 @@
+// The hosted MCP server: `@rollbar/mcp-server/hosted`. The host (moxapi)
+// authenticates each MCP request, then hands it to the handler with the
+// verified token in `authInfo`. Every request gets its own server, built for
+// that caller, and the tools call the API with the caller's token unchanged.
+//
+// Importing this module does nothing: it reads no config file or
+// environment, sets no global fetch dispatcher, and serves nothing. It has no
+// top-level await, so CommonJS can require() it.
+
+import {
+  createMcpHandler,
+  type AuthInfo,
+  type McpHttpHandler,
+  type McpServer,
+} from "@modelcontextprotocol/server";
+import { RollbarAuth, type ApiAccess, type AuthTokenType } from "./auth.js";
+import { createServer } from "./server-factory.js";
+import type { ToolCallEvent } from "./tools/index.js";
+
+export { TOOL_SCOPES, type Scope, type ToolName } from "./tools/scopes.js";
+export type { AuthTokenType, ToolCallEvent };
+
+/** The caller of one MCP request. */
+export interface HostedCaller {
+  /** The token the host verified, unchanged. */
+  token: string;
+  /**
+   * What kind of token it is. An "oauth" access token is sent as
+   * `Authorization: Bearer`, the others in X-Rollbar-Access-Token.
+   */
+  tokenType: AuthTokenType;
+  /** The scopes the token has. */
+  scopes: readonly string[];
+}
+
+/** Sends one API request for the MCP request `request`. */
+export type HostedFetch = (
+  url: string,
+  init: RequestInit | undefined,
+  request: Request | undefined,
+) => Promise<Response>;
+
+export interface HostedOptions {
+  /** The API the tools call, e.g. `http://127.0.0.1:3000/api/1`. */
+  apiBase: string;
+  /**
+   * Sends each API request. It also gets the MCP request being served, so
+   * the host can copy that request's client-address headers onto it.
+   * Defaults to the global fetch.
+   */
+  fetch?: HostedFetch;
+  /** Called after each tool call, with the caller's `authInfo`. */
+  onToolCall?: (event: ToolCallEvent & { authInfo?: AuthInfo }) => void;
+  /** Errors outside a request's answer, and refused requests. Reporting only. */
+  onerror?: (error: Error) => void;
+}
+
+const TOKEN_TYPES: readonly AuthTokenType[] = [
+  "oauth",
+  "project",
+  "account",
+  "user",
+];
+
+/**
+ * The caller the host put in `authInfo`: `token`, `scopes`, and
+ * `extra.tokenType`. Throws if any is missing, which is the host's bug.
+ */
+export function callerFromAuthInfo(
+  authInfo: AuthInfo | undefined,
+): HostedCaller {
+  const tokenType = authInfo?.extra?.tokenType;
+  if (
+    !authInfo?.token ||
+    !Array.isArray(authInfo.scopes) ||
+    !TOKEN_TYPES.includes(tokenType as AuthTokenType)
+  ) {
+    throw new Error(
+      "The hosted MCP server needs authInfo with the verified token, its scopes, and extra.tokenType (oauth, project, account or user).",
+    );
+  }
+  return {
+    token: authInfo.token,
+    tokenType: tokenType as AuthTokenType,
+    scopes: authInfo.scopes,
+  };
+}
+
+function authFor(
+  caller: HostedCaller,
+  apiBase: string,
+  fetch: ApiAccess["fetch"],
+): RollbarAuth {
+  const { token } = caller;
+  switch (caller.tokenType) {
+    case "oauth": {
+      const access: ApiAccess = {
+        token,
+        tokenType: "oauth",
+        apiBase,
+        ...(fetch && { fetch }),
+      };
+      return new RollbarAuth(
+        { projects: [], apiBase },
+        { oauth: { access: () => Promise.resolve(access) }, loggedIn: true },
+      );
+    }
+    case "user":
+      return new RollbarAuth(
+        { projects: [], userToken: token, apiBase },
+        { fetch },
+      );
+    case "account":
+      return new RollbarAuth(
+        { projects: [], accountToken: token, apiBase },
+        { fetch },
+      );
+    case "project":
+      // A project token reaches only its own project, so the project param
+      // can be left out.
+      return new RollbarAuth(
+        { projects: [{ name: "default", token, apiBase }], apiBase },
+        { fetch },
+      );
+  }
+}
+
+/**
+ * One request's MCP server, for `caller`:
+ * - The tools call `options.apiBase` with the caller's token.
+ * - An OAuth caller sees every tool, and calling one its token lacks a scope
+ *   for gets a 403 insufficient_scope challenge, so the client can ask the
+ *   user for it. An API token can't get more scopes, so tools it lacks a
+ *   scope for are left out.
+ * - Nothing is written to disk, and replays aren't kept in memory.
+ */
+export function createHostedServer(
+  caller: HostedCaller,
+  options: HostedOptions & { request?: Request; authInfo?: AuthInfo },
+): McpServer {
+  const { fetch: hostFetch, request, authInfo, onToolCall } = options;
+  const apiBase = options.apiBase.replace(/\/+$/, "");
+  const fetch =
+    hostFetch &&
+    ((url: string, init?: RequestInit) => hostFetch(url, init, request));
+  return createServer(authFor(caller, apiBase, fetch), {
+    hosted: true,
+    scopes: caller.scopes,
+    scopeChallenges: caller.tokenType === "oauth",
+    onToolCall: onToolCall && ((event) => onToolCall({ ...event, authInfo })),
+  });
+}
+
+/**
+ * The HTTP handler for the MCP endpoint. Call its `fetch(request, {
+ * authInfo })` with the verified caller (see callerFromAuthInfo); on Node,
+ * wrap it with `toNodeHandler()` from `@modelcontextprotocol/node`.
+ *
+ * It's stateless: 2026-07-28 requests are answered with JSON, and a
+ * 2025-era client's requests are each served by a new server, without a
+ * session. So any replica can answer any request.
+ */
+export function createHostedHandler(options: HostedOptions): McpHttpHandler {
+  return createMcpHandler(
+    ({ authInfo, requestInfo }) =>
+      createHostedServer(callerFromAuthInfo(authInfo), {
+        ...options,
+        request: requestInfo,
+        authInfo,
+      }),
+    { legacy: "stateless", responseMode: "json", onerror: options.onerror },
+  );
+}

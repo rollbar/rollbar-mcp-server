@@ -8,7 +8,7 @@ export function registerSendResolveFeedbackTool(
   server: McpServer,
   rollbarAuth: RollbarAuth,
 ) {
-  server.registerTool(
+  return server.registerTool(
     "send-resolve-feedback",
     {
       description:

@@ -8,7 +8,7 @@ export function registerGetAgentTaskStatusTool(
   server: McpServer,
   rollbarAuth: RollbarAuth,
 ) {
-  server.registerTool(
+  return server.registerTool(
     "get-agent-task-status",
     {
       description:

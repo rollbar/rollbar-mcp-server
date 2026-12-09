@@ -10,7 +10,7 @@ export function registerGetVersionTool(
   server: McpServer,
   rollbarAuth: RollbarAuth,
 ) {
-  server.registerTool(
+  return server.registerTool(
     "get-version",
     {
       description: "Get version details for a Rollbar project",

@@ -3,7 +3,7 @@ import type {
   McpServer,
   ReadResourceTemplateCallback,
 } from "@modelcontextprotocol/server";
-import type { AuthContext, RollbarAuth } from "../auth.js";
+import type { ApiAccess, AuthContext, RollbarAuth } from "../auth.js";
 import { makeRollbarRequest } from "../utils/api.js";
 import { injectProjectIdQueryParam } from "../utils/params.js";
 import { RollbarApiResponse } from "../types/index.js";
@@ -20,7 +20,13 @@ type ReplayCacheEntry = {
   expiresAt: number;
 };
 
+// Keyed by token as well as URI, so a replay is only ever served to a caller
+// whose token fetched it.
 const replayCache = new Map<string, ReplayCacheEntry>();
+
+function replayCacheKey(uri: string, access: ApiAccess): string {
+  return `${access.apiBase}::${access.token}::${uri}`;
+}
 const registeredServers = new WeakSet<McpServer>();
 
 function normalizeTemplateVariable(
@@ -56,18 +62,22 @@ export function buildReplayResourceUri(
   )}/${encodeURIComponent(sessionId)}/${encodeURIComponent(replayId)}`;
 }
 
-export function cacheReplayData(uri: string, data: unknown) {
-  replayCache.set(uri, { data, expiresAt: Date.now() + CACHE_TTL_MS });
+export function cacheReplayData(uri: string, access: ApiAccess, data: unknown) {
+  replayCache.set(replayCacheKey(uri, access), {
+    data,
+    expiresAt: Date.now() + CACHE_TTL_MS,
+  });
 }
 
-function getCachedReplayData(uri: string) {
-  const cached = replayCache.get(uri);
+function getCachedReplayData(uri: string, access: ApiAccess) {
+  const key = replayCacheKey(uri, access);
+  const cached = replayCache.get(key);
   if (!cached) {
     return undefined;
   }
 
   if (cached.expiresAt < Date.now()) {
-    replayCache.delete(uri);
+    replayCache.delete(key);
     return undefined;
   }
 
@@ -101,7 +111,7 @@ export async function fetchReplayData(
 }
 
 const readReplayResource =
-  (rollbarAuth: RollbarAuth): ReadResourceTemplateCallback =>
+  (rollbarAuth: RollbarAuth, cache: boolean): ReadResourceTemplateCallback =>
   async (uri, variables) => {
     if (await rollbarAuth.reachesSeveralProjects()) {
       throw new Error(
@@ -130,15 +140,15 @@ const readReplayResource =
       sessionId,
       replayId,
     );
-    const cached = getCachedReplayData(resourceUri);
+    const cached = cache ? getCachedReplayData(resourceUri, auth) : undefined;
 
     const replayData =
       cached !== undefined
         ? cached
         : await fetchReplayData(environment, sessionId, replayId, auth);
 
-    if (cached === undefined) {
-      cacheReplayData(resourceUri, replayData);
+    if (cache && cached === undefined) {
+      cacheReplayData(resourceUri, auth, replayData);
     }
 
     return {
@@ -152,9 +162,15 @@ const readReplayResource =
     };
   };
 
+/**
+ * Registers the replay resource. A hosted server (`cache: false`) fetches the
+ * replay again on every read instead of keeping it in memory: its readers
+ * are many users, on several replicas.
+ */
 export function registerReplayResource(
   server: McpServer,
   rollbarAuth: RollbarAuth,
+  { cache = true }: { cache?: boolean } = {},
 ) {
   if (registeredServers.has(server)) {
     return;
@@ -173,7 +189,7 @@ export function registerReplayResource(
         "Session replay payloads returned from the Rollbar Replay API.",
       mimeType: REPLAY_MIME_TYPE,
     },
-    readReplayResource(rollbarAuth),
+    readReplayResource(rollbarAuth, cache),
   );
 
   registeredServers.add(server);

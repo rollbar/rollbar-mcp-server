@@ -18,11 +18,16 @@ export interface ProjectConfig {
 // X-Rollbar-Access-Token.
 export type AuthTokenType = "project" | "account" | "user" | "oauth";
 
+/** Sends one API request: the global fetch, or one the host passes in. */
+export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+
 /** A token, what kind of token it is, and the API it's sent to. */
 export interface ApiAccess {
   token: string;
   tokenType: AuthTokenType;
   apiBase: string;
+  /** Sends the requests. The global fetch when absent. */
+  fetch?: FetchLike;
   /**
    * A new token for one the API has just refused (401). Only a stored login
    * can get one; the request is then retried once.
@@ -30,7 +35,7 @@ export interface ApiAccess {
   renew?: (rejected: string) => Promise<string>;
 }
 
-/** Where an OAuth access token comes from: the stored login. */
+/** Where an OAuth access token comes from: the stored login, or the caller. */
 export interface OAuthSource {
   /**
    * The access to call the API with, or null when there's no login. Throws
@@ -47,6 +52,8 @@ export interface RollbarAuthOptions {
    * the whole account, so the `project` param then takes any project.
    */
   loggedIn?: boolean;
+  /** Sends the requests made with configured tokens. */
+  fetch?: FetchLike;
 }
 
 export interface AuthContext extends ApiAccess {
@@ -137,6 +144,7 @@ export class RollbarAuth {
   readonly hasAccountToken: boolean;
 
   private readonly oauth?: OAuthSource;
+  private readonly fetch?: FetchLike;
 
   private readonly accountAuth?: {
     token: string;
@@ -162,8 +170,23 @@ export class RollbarAuth {
     this.hasAccountToken =
       Boolean(this.accountAuth) || Boolean(options.loggedIn);
     this.oauth = options.oauth;
+    this.fetch = options.fetch;
     this.apiBase = credentials.apiBase;
     this.isLegacyEnvToken = credentials.isLegacyEnvToken ?? false;
+  }
+
+  /** A configured token's access, sent with this server's fetch. */
+  private access(
+    token: string,
+    tokenType: AuthTokenType,
+    apiBase: string,
+  ): ApiAccess {
+    return {
+      token,
+      tokenType,
+      apiBase,
+      ...(this.fetch && { fetch: this.fetch }),
+    };
   }
 
   /**
@@ -184,11 +207,7 @@ export class RollbarAuth {
       );
     }
     const result = await this.probePromise;
-    return {
-      token: legacyProject.token,
-      tokenType: result,
-      apiBase: legacyProject.apiBase,
-    };
+    return this.access(legacyProject.token, result, legacyProject.apiBase);
   }
 
   resolveProject(name: string | undefined): ProjectConfig {
@@ -229,7 +248,7 @@ export class RollbarAuth {
         `This operation requires a user-scoped account token. Set userToken in .rollbar-mcp.json or ROLLBAR_USER_ACCESS_TOKEN with ${scope} scope${scope === "write" ? " (and read scope for tools that resolve a project)" : ""}.`,
       );
     }
-    return { ...this.accountAuth, apiBase: this.apiBase };
+    return this.access(this.accountAuth.token, "user", this.apiBase);
   }
 
   /** The login's access, or null when there's none. */
@@ -273,17 +292,17 @@ export class RollbarAuth {
     if (project !== undefined) {
       const explicit = this.projects.find((p) => p.name === project);
       if (explicit) {
-        return {
-          token: explicit.token,
-          tokenType: "project",
-          apiBase: explicit.apiBase,
-        };
+        return this.access(explicit.token, "project", explicit.apiBase);
       }
     }
 
     // (b) Explicit account/user token present (env or config file key).
     if (this.accountAuth) {
-      const access = { ...this.accountAuth, apiBase: this.apiBase };
+      const access = this.access(
+        this.accountAuth.token,
+        this.accountAuth.tokenType,
+        this.apiBase,
+      );
       const projectId = await resolveProjectId(access, project);
       return { ...access, projectId };
     }
@@ -305,22 +324,14 @@ export class RollbarAuth {
       // always has been, instead of silently serving the one configured
       // token regardless of what project was actually requested.
       const validated = this.resolveProject(project);
-      return {
-        token: validated.token,
-        tokenType: "project",
-        apiBase: validated.apiBase,
-      };
+      return this.access(validated.token, "project", validated.apiBase);
     }
 
     // Multiple project-token configs, no account token: fall back to the
     // existing named-project resolution (will throw a helpful error if the
     // name is missing/unknown, same as resolveProject()).
     const fallback = this.resolveProject(project);
-    return {
-      token: fallback.token,
-      tokenType: "project",
-      apiBase: fallback.apiBase,
-    };
+    return this.access(fallback.token, "project", fallback.apiBase);
   }
 
   /**
@@ -343,7 +354,11 @@ export class RollbarAuth {
     }
 
     if (this.accountAuth) {
-      const access = { ...this.accountAuth, apiBase: this.apiBase };
+      const access = this.access(
+        this.accountAuth.token,
+        this.accountAuth.tokenType,
+        this.apiBase,
+      );
       const projects = await getProjects(access);
       return {
         active: true,

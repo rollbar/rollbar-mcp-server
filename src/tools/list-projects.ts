@@ -7,7 +7,7 @@ export function registerListProjectsTool(
   server: McpServer,
   rollbarAuth: RollbarAuth,
 ) {
-  server.registerTool(
+  return server.registerTool(
     "list-projects",
     {
       description:
