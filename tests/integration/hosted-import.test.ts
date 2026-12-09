@@ -26,16 +26,14 @@ describe("importing @rollbar/mcp-server/hosted", () => {
 const undici = require(require.resolve("undici", { paths: [${JSON.stringify(repo)}] }));
 const dispatcher = undici.getGlobalDispatcher();
 const entry = ${JSON.stringify(path.join(repo, "build", "hosted.js"))};
-const load = process.features.require_module
-  ? Promise.resolve(require(entry))
-  : import(entry);
-load.then((hosted) => {
-  console.log(JSON.stringify({
-    exports: Object.keys(hosted).filter((name) => name !== "default").sort(),
-    sameDispatcher: undici.getGlobalDispatcher() === dispatcher,
-    token: process.env.ROLLBAR_ACCESS_TOKEN ?? null,
-  }));
-});
+// require(), never import(): moxapi loads it from CommonJS, which a Node
+// without require(esm) can't do, and this test must then fail.
+const hosted = require(entry);
+console.log(JSON.stringify({
+  exports: Object.keys(hosted).filter((name) => name !== "default").sort(),
+  sameDispatcher: undici.getGlobalDispatcher() === dispatcher,
+  token: process.env.ROLLBAR_ACCESS_TOKEN ?? null,
+}));
 `,
       );
       const env: NodeJS.ProcessEnv = { PATH: process.env.PATH };

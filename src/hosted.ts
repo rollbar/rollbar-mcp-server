@@ -5,7 +5,8 @@
 //
 // Importing this module does nothing: it reads no config file or
 // environment, sets no global fetch dispatcher, and serves nothing. It has no
-// top-level await, so CommonJS can require() it.
+// top-level await, so CommonJS can require() it, on a Node that can require()
+// an ES module: 20.19 or later, or 22.12 or later.
 
 import {
   createMcpHandler,
