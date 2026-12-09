@@ -48,6 +48,11 @@ export interface OAuthSource {
    * quietly using a configured token.
    */
   access(): Promise<ApiAccess | null>;
+  /**
+   * The command that logs in, named when there's no login and no configured
+   * token either.
+   */
+  readonly loginCommand?: string;
 }
 
 export interface RollbarAuthOptions {
@@ -224,6 +229,8 @@ export class RollbarAuth {
   /**
    * The configured project token for `name`, or the only one when `name` is
    * left out. Throws a helpful error when the name is missing or unknown.
+   * Only called once requireCredentials() has passed with no account or user
+   * token, so there's at least one project.
    */
   private resolveProject(name: string | undefined): ProjectConfig {
     const projects = this.projects;
@@ -231,11 +238,6 @@ export class RollbarAuth {
       return projects[0];
     }
     if (name === undefined) {
-      if (projects.length === 0) {
-        throw new Error(
-          "No project-token projects configured. This server is running in account-token mode; use resolveAuthContext() instead of resolveProject().",
-        );
-      }
       throw new Error(
         `Multiple projects configured. Specify a project name. Available: ${projects.map((p) => p.name).join(", ")}`,
       );
@@ -262,8 +264,24 @@ export class RollbarAuth {
     return this.oauth ? this.oauth.access() : null;
   }
 
+  /**
+   * Throws when there's nothing to call the API with: no login, and no
+   * configured token. Only a server that started with just a login gets
+   * here, once that login has ended or been logged out.
+   */
+  private requireCredentials(): void {
+    if (this.accountAuth || this.projects.length > 0) {
+      return;
+    }
+    const login = this.oauth?.loginCommand;
+    throw new Error(
+      `Not logged in to Rollbar, and no Rollbar token is configured.${login ? ` Run "${login}" to log in.` : ""}`,
+    );
+  }
+
   /** The configured user token's access, for when there's no login. */
   private configuredUserAccess(scope: "read" | "write"): ApiAccess {
+    this.requireCredentials();
     if (this.accountAuth?.tokenType !== "user") {
       throw new Error(
         this.hosted
@@ -329,6 +347,7 @@ export class RollbarAuth {
       return { ...oauth, projectId };
     }
 
+    this.requireCredentials();
     if (options.requireUserToken) this.configuredUserAccess("write");
 
     // (a) Selectable project tokens take precedence for a matching name.
@@ -368,6 +387,7 @@ export class RollbarAuth {
     const access =
       (await this.oauthAccess()) ?? (await this.configuredAccountAccess());
     if (access === null) {
+      this.requireCredentials();
       return { active: false };
     }
     const projects = await getProjects(access);

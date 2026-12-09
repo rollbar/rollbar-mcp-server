@@ -4,13 +4,18 @@
 
 import type { ApiAccess } from "../auth.js";
 import { AccessTokenSource } from "./access-token.js";
-import { getOAuthSettings, type OAuthSettings } from "./settings.js";
+import {
+  getOAuthSettings,
+  LOGIN_COMMAND,
+  type OAuthSettings,
+} from "./settings.js";
 import { getTokenFilePath, TokenStore } from "./token-store.js";
 
 export class StoredLogin {
   // The API the login's tokens are for. They're sent nowhere else, whatever
   // ROLLBAR_API_BASE or the config file says.
   readonly apiBase: string;
+  readonly loginCommand = LOGIN_COMMAND;
 
   constructor(
     private readonly store: TokenStore,

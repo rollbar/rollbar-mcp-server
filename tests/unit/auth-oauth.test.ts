@@ -211,3 +211,44 @@ describe("RollbarAuth with an OAuth login", () => {
     expect(oauth.access).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("RollbarAuth with only a login, once it has ended", () => {
+  // What loadLocalCredentials() gives a server started with only a login.
+  const nothingConfigured: Credentials = {
+    projects: [],
+    apiBase: configuredApiBase,
+  };
+  const ended: OAuthSource = {
+    access: async () => null,
+    loginCommand: "npx -y @rollbar/mcp-server login",
+  };
+  const notLoggedIn =
+    'Not logged in to Rollbar, and no Rollbar token is configured. Run "npx -y @rollbar/mcp-server login" to log in.';
+
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("says to log in, whatever the tool asks for", async () => {
+    const auth = new RollbarAuth(nothingConfigured, {
+      oauth: ended,
+      loggedIn: true,
+    });
+
+    await expect(auth.resolveAuthContext(undefined)).rejects.toThrow(
+      notLoggedIn,
+    );
+    await expect(auth.resolveAuthContext("web")).rejects.toThrow(notLoggedIn);
+    await expect(auth.resolveUserAuthContext()).rejects.toThrow(notLoggedIn);
+    await expect(auth.getAccountModeInfo()).rejects.toThrow(notLoggedIn);
+    await expect(auth.resolveProjectScope(undefined)).rejects.toThrow(
+      notLoggedIn,
+    );
+    await expect(auth.reachesSeveralProjects()).rejects.toThrow(notLoggedIn);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});

@@ -67,6 +67,7 @@ describe("StoredLogin", () => {
       apiBase: "https://api.rollbar.com/api/1",
       renew: expect.any(Function),
     });
+    expect(loggedIn.loginCommand).toBe("npx -y @rollbar/mcp-server login");
   });
 
   it("reads the login file once for a token that's still fresh", async () => {

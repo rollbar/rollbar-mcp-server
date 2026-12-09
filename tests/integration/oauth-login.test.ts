@@ -197,6 +197,25 @@ describe("a stored login over MCP", () => {
     }
   });
 
+  it("says to log in again once a login with no configured token has ended", async () => {
+    vi.stubEnv("ROLLBAR_ACCESS_TOKEN", "");
+    await store.write({ ...stored, accessTokenExpiresAt: NOW - 1 });
+    tokenEndpoint.mockResolvedValueOnce(
+      jsonResponse({ error: "invalid_grant" }, 400),
+    );
+    await connect();
+
+    const ended = await getVersion();
+    const next = await getVersion();
+
+    expect(ended.text).toContain("The Rollbar login has ended");
+    expect(next.isError).toBe(true);
+    expect(next.text).toContain(
+      'Not logged in to Rollbar, and no Rollbar token is configured. Run "npx -y @rollbar/mcp-server login" to log in.',
+    );
+    expect(api).not.toHaveBeenCalled();
+  });
+
   it("uses the configured token when nobody is logged in", async () => {
     api
       .mockResolvedValueOnce(jsonResponse({ err: 1 }, 403))
