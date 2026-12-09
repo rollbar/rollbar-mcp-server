@@ -3,12 +3,11 @@ import { RollbarApiResponse } from "../types/index.js";
 import { sendWithAccess } from "./api.js";
 import { accessCacheKey } from "./cache-key.js";
 
+/** What's kept of each project: all that list-projects and lookups use. */
 export interface RollbarProject {
   id: number;
   name: string;
   status: string;
-  account_id?: number;
-  [key: string]: unknown;
 }
 
 interface CacheEntry {
@@ -32,6 +31,15 @@ const cache = new Map<string, CacheEntry>();
 const MAX_CACHED_TOKENS = 1000;
 
 function remember(key: string, entry: CacheEntry): void {
+  // An entry older than MAX_AGE_MS is never served again, only fetched
+  // anew, and one kept under a replaced token is never even looked up. So
+  // they're dropped, rather than held until MAX_CACHED_TOKENS is reached.
+  const now = Date.now();
+  for (const [other, cached] of cache) {
+    if (!cached.fetchPromise && now - cached.fetchedAt >= MAX_AGE_MS) {
+      cache.delete(other);
+    }
+  }
   cache.delete(key);
   cache.set(key, entry);
   while (cache.size > MAX_CACHED_TOKENS) {
@@ -61,7 +69,11 @@ async function fetchProjects(access: ApiAccess): Promise<RollbarProject[]> {
     );
   }
 
-  return (body.result || []).filter((p) => p.status === "enabled");
+  // Only what's used is kept: a hosted server caches up to
+  // MAX_CACHED_TOKENS lists, and the API returns more about each project.
+  return (body.result || [])
+    .filter((p) => p.status === "enabled")
+    .map(({ id, name, status }) => ({ id, name, status }));
 }
 
 async function getOrFetch(

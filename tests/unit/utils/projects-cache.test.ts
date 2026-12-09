@@ -5,6 +5,7 @@ describe("projects-cache", () => {
   let getProjects: any;
   let resolveProjectId: any;
   let __resetProjectsCacheForTests: any;
+  let __cachedTokenCountForTests: any;
 
   const token = "acct-token";
   const apiBase = "https://api.rollbar.com/api/1";
@@ -28,6 +29,7 @@ describe("projects-cache", () => {
     getProjects = mod.getProjects;
     resolveProjectId = mod.resolveProjectId;
     __resetProjectsCacheForTests = mod.__resetProjectsCacheForTests;
+    __cachedTokenCountForTests = mod.__cachedTokenCountForTests;
     __resetProjectsCacheForTests();
   });
 
@@ -88,6 +90,49 @@ describe("projects-cache", () => {
       vi.advanceTimersByTime(1);
       await expect(getProjects(access)).resolves.toHaveLength(1);
       expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps only each project's id, name and status", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        err: 0,
+        result: [
+          {
+            id: 1,
+            name: "Backend",
+            status: "enabled",
+            account_id: 9,
+            settings_data: { grouping: { rules: ["a long list"] } },
+          },
+        ],
+      }),
+    );
+
+    await expect(getProjects(access)).resolves.toEqual([
+      { id: 1, name: "Backend", status: "enabled" },
+    ]);
+  });
+
+  it("drops a list older than 10 minutes when another token's list is stored", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      fetchMock.mockResolvedValue(
+        jsonResponse({ err: 0, result: allProjects }),
+      );
+
+      await getProjects(access);
+      vi.advanceTimersByTime(10 * 60 * 1000 - 1);
+      await getProjects({ ...access, token: "second-token" });
+      expect(__cachedTokenCountForTests()).toBe(2);
+
+      vi.advanceTimersByTime(1);
+      await getProjects({ ...access, token: "third-token" });
+      // The first token's list expired, so only the other two are left.
+      expect(__cachedTokenCountForTests()).toBe(2);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
     } finally {
       vi.useRealTimers();
     }
