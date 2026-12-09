@@ -91,10 +91,11 @@ export function registerGetReplayTool(
     },
     async ({ environment, sessionId, replayId, delivery, project }) => {
       const deliveryMode = delivery ?? (hosted ? "resource" : "file");
-      const auth = await rollbarAuth.resolveAuthContext(project);
 
       // The link names the project when there is one. One that doesn't can
-      // only be read while there's a single project to choose.
+      // only be read while there's a single project to choose. Checked before
+      // resolving the project, whose own "specify a project" error would
+      // otherwise come first and not say why a link needs one.
       if (
         deliveryMode === "resource" &&
         !project &&
@@ -104,6 +105,8 @@ export function registerGetReplayTool(
           'delivery="resource" needs the project parameter here: there are several projects, and the replay link has to name one.',
         );
       }
+
+      const auth = await rollbarAuth.resolveAuthContext(project);
 
       const replayData = await fetchReplayData(
         environment,
