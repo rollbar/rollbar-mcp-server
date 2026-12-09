@@ -197,6 +197,26 @@ describe("RollbarAuth with an OAuth login", () => {
     ).resolves.toEqual({ ...loginAccess, projectIds: [1, 2] });
   });
 
+  it("says a configured project-token name isn't used while logged in", async () => {
+    // The account calls the project "acme-web"; the config calls it
+    // "frontend".
+    fetchMock.mockImplementation(async () => projects("backend", "acme-web"));
+    const auth = new RollbarAuth(projectTokens, {
+      oauth: source(async () => loginAccess),
+    });
+
+    await expect(auth.resolveAuthContext("frontend")).rejects.toThrow(
+      `Unknown project "frontend". Available: backend, acme-web. "frontend" is a configured project-token name, which isn't used while logged in to Rollbar: use the project's Rollbar name or id.`,
+    );
+    await expect(
+      auth.resolveProjectScope(["backend", "frontend"]),
+    ).rejects.toThrow(/"frontend" is a configured project-token name, which isn't used while logged in to Rollbar/);
+    // A name the config doesn't have gets the plain error.
+    await expect(auth.resolveAuthContext("mobile")).rejects.toThrow(
+      /^Unknown project "mobile"\. Available: backend, acme-web$/,
+    );
+  });
+
   it("reads the login once for a user-only tool when nobody is logged in", async () => {
     const oauth = source(async () => null);
     const auth = new RollbarAuth(

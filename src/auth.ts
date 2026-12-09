@@ -109,6 +109,10 @@ export interface ProjectScope extends ApiAccess {
   projectIds?: number[];
 }
 
+// Why a configured project-token name a login can't find isn't used.
+const LOGIN_IGNORES_PROJECT_TOKENS =
+  "which isn't used while logged in to Rollbar: use the project's Rollbar name or id.";
+
 // Whether the legacy ROLLBAR_ACCESS_TOKEN-only token turned out to be an
 // account token.
 type ProbeResult = "account" | "project";
@@ -320,6 +324,33 @@ export class RollbarAuth {
   }
 
   /**
+   * resolveProjectId() with `access`, which can't use the configured project
+   * tokens. When `project` is a configured project-token name the lookup
+   * can't find, the error says so and `why`: such a name only works when it's
+   * also the project's Rollbar name.
+   */
+  private async resolveAccountProjectId(
+    access: ApiAccess,
+    project: string | undefined,
+    why: string,
+  ): Promise<number> {
+    try {
+      return await resolveProjectId(access, project);
+    } catch (error) {
+      if (
+        project === undefined ||
+        !this.projects.some((p) => p.name === project)
+      ) {
+        throw error;
+      }
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `${reason}. "${project}" is a configured project-token name, ${why}`,
+      );
+    }
+  }
+
+  /**
    * Resolves the auth context (token + tokenType + resolved projectId) for a
    * given `project` request parameter. Callers that want project_id
    * injection support should use this.
@@ -343,7 +374,11 @@ export class RollbarAuth {
   ): Promise<AuthContext> {
     const oauth = await this.oauthAccess();
     if (oauth) {
-      const projectId = await resolveProjectId(oauth, project);
+      const projectId = await this.resolveAccountProjectId(
+        oauth,
+        project,
+        LOGIN_IGNORES_PROJECT_TOKENS,
+      );
       return { ...oauth, projectId };
     }
 
@@ -463,19 +498,14 @@ export class RollbarAuth {
     // A list is one request on the account token, so each entry is matched
     // against the projects that token can read. A configured project-token
     // name only matches when it's also the project's Rollbar name, even
-    // though the same name works on its own (it then uses its project token).
+    // though the same name works on its own (it then uses its project
+    // token), unless there's a login.
+    const why =
+      access.tokenType === "oauth"
+        ? LOGIN_IGNORES_PROJECT_TOKENS
+        : "which can't be combined with other projects in one query: in a list, use each project's Rollbar name or id.";
     const ids = await Promise.all(
-      requested.map((name) =>
-        resolveProjectId(access, name).catch((error: unknown) => {
-          if (!this.projects.some((p) => p.name === name)) {
-            throw error;
-          }
-          const reason = error instanceof Error ? error.message : String(error);
-          throw new Error(
-            `${reason}. "${name}" is a configured project-token name, which can't be combined with other projects in one query: in a list, use each project's Rollbar name or id.`,
-          );
-        }),
-      ),
+      requested.map((name) => this.resolveAccountProjectId(access, name, why)),
     );
     return { ...access, projectIds: [...new Set(ids)] };
   }
