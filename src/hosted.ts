@@ -173,8 +173,8 @@ function authFor(
  * - An OAuth caller sees every tool, and calling one its token lacks a scope
  *   for gets a 403 insufficient_scope challenge, so the client can ask the
  *   user for it. An API token can't get more scopes, so tools it lacks a
- *   scope for are left out, and so are the tools that act as a user, for a
- *   project token.
+ *   scope for are left out. A project token needs no read scope to look up
+ *   its own project, and the tools that act as a user are left out for it.
  * - Nothing is written to disk, and replays aren't kept in memory.
  */
 export function createHostedServer(
@@ -190,9 +190,7 @@ export function createHostedServer(
     hosted: true,
     scopes: caller.scopes,
     scopeChallenges: caller.tokenType === "oauth",
-    // A project token has no user, so the tools that act as one could only
-    // fail.
-    withoutUser: caller.tokenType === "project",
+    projectToken: caller.tokenType === "project",
     onToolCall:
       onToolCall &&
       ((event) =>

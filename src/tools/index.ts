@@ -22,8 +22,7 @@ import { registerGetAgentTaskStatusTool } from "./get-agent-task-status.js";
 import { registerListAgentTasksTool } from "./list-agent-tasks.js";
 import { registerSendResolveFeedbackTool } from "./send-resolve-feedback.js";
 import {
-  actsAsUser,
-  isLeftOut,
+  isToolLeftOut,
   scopeChallengeFor,
   TOOL_SCOPES,
   type ScopePolicy,
@@ -40,12 +39,6 @@ export interface ToolCallEvent {
 }
 
 export interface ToolOptions extends ScopePolicy {
-  /**
-   * Whether the caller can't act as a Rollbar user, as a hosted project
-   * token can't. The tools that need one (actsAsUser in scopes.ts) are then
-   * left out, since they could only fail.
-   */
-  withoutUser?: boolean;
   /**
    * Never write to the server's disk or keep replays between requests:
    * get-replay only returns a resource link.
@@ -127,14 +120,11 @@ export function registerAllTools(
   rollbarAuth: RollbarAuth,
   options: ToolOptions = {},
 ) {
-  const { withoutUser, onToolCall } = options;
+  const { onToolCall } = options;
   for (const [name, register] of Object.entries(TOOLS) as Array<
     [ToolName, Register]
   >) {
-    if (isLeftOut(TOOL_SCOPES[name], options)) {
-      continue;
-    }
-    if (withoutUser && actsAsUser(name)) {
+    if (isToolLeftOut(name, options)) {
       continue;
     }
     const tool = register(server, rollbarAuth, options);

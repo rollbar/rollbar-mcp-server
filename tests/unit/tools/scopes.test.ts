@@ -84,6 +84,25 @@ describe("tool scopes", () => {
     expect(registered({ scopes: [] })).toEqual([]);
   });
 
+  it("needs no read scope for a project token's own project", () => {
+    expect(
+      registered({ scopes: ["write"], projectToken: true }).sort(),
+    ).toEqual(["list-projects", "update-item"]);
+    expect(registered({ scopes: [], projectToken: true })).toEqual([
+      "list-projects",
+    ]);
+  });
+
+  it("leaves out the tools that act as a user, for a project token", () => {
+    expect(
+      registered({ scopes: ["read", "write"], projectToken: true }).sort(),
+    ).toEqual(
+      (Object.keys(TOOL_SCOPES) as ToolName[])
+        .filter((tool) => !actsAsUser(tool))
+        .sort(),
+    );
+  });
+
   it("keeps every tool when the caller can get more scopes", () => {
     expect(
       registered({ scopes: ["read"], scopeChallenges: true }).sort(),

@@ -299,6 +299,30 @@ describe.each(eras)(
         );
       });
 
+      it("lets a write-only project token update an item, with no project lookup", async () => {
+        api.mockResolvedValueOnce(json({ err: 0, result: {} }));
+        const mcp = await connect(authInfo("proj-token", "project", ["write"]));
+
+        const { tools } = await mcp.listTools();
+        expect(tools.map((tool) => tool.name).sort()).toEqual([
+          "list-projects",
+          "update-item",
+        ]);
+
+        const result = await mcp.callTool({
+          name: "update-item",
+          arguments: { itemId: 42, status: "resolved" },
+        });
+        expect(result.isError).toBeFalsy();
+        expect(apiCalls.map((call) => call.url)).toEqual([
+          `${apiBase}/item/42`,
+        ]);
+        expect(api.mock.calls[0][1]).toMatchObject({ method: "PATCH" });
+        expect(apiCalls[0].headers["X-Rollbar-Access-Token"]).toBe(
+          "proj-token",
+        );
+      });
+
       it("tells the caller what its token needs, without local setup advice", async () => {
         api.mockResolvedValueOnce(json({ err: 1, message: "Forbidden" }, 403));
         const mcp = await connect(authInfo("acct-token", "account", ["read"]));

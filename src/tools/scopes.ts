@@ -1,7 +1,8 @@
 // What each tool needs from its caller's token: the OAuth scopes of every
 // API route it calls, and whether it acts as the Rollbar user. A tool that
 // looks up a project by name or id also calls GET /projects, which needs
-// read. Rollbar's write scope doesn't include read.
+// read, but a project token reaches its own project without that lookup.
+// Rollbar's write scope doesn't include read.
 
 import {
   requireScopes,
@@ -12,6 +13,8 @@ export type Scope = "read" | "write";
 
 interface ToolNeeds {
   scopes: readonly [Scope, ...Scope[]];
+  /** The scopes it needs with a project token, when that's fewer. */
+  projectTokenScopes?: readonly Scope[];
   /**
    * Whether the tool acts as the Rollbar user, which needs a login or a
    * user-scoped token. A project token can't.
@@ -25,7 +28,13 @@ const TOOL_NEEDS = {
   "get-version": { scopes: ["read"], actsAsUser: false },
   "get-top-items": { scopes: ["read"], actsAsUser: false },
   "list-items": { scopes: ["read"], actsAsUser: false },
-  "list-projects": { scopes: ["read"], actsAsUser: false },
+  // GET /projects. A project token's project is the one the host names, with
+  // no request.
+  "list-projects": {
+    scopes: ["read"],
+    projectTokenScopes: [],
+    actsAsUser: false,
+  },
   "list-occurrences": { scopes: ["read"], actsAsUser: false },
   "list-item-events": { scopes: ["read"], actsAsUser: false },
   // A POST, but the metrics routes take read.
@@ -33,8 +42,12 @@ const TOOL_NEEDS = {
   "get-replay": { scopes: ["read"], actsAsUser: false },
   "get-agent-task-status": { scopes: ["read"], actsAsUser: true },
   "list-agent-tasks": { scopes: ["read"], actsAsUser: true },
-  // PATCH /item/:id, after GET /projects.
-  "update-item": { scopes: ["read", "write"], actsAsUser: false },
+  // PATCH /item/:id, after GET /projects except with a project token.
+  "update-item": {
+    scopes: ["read", "write"],
+    projectTokenScopes: ["write"],
+    actsAsUser: false,
+  },
   // POST /item/:id/comments, after GET /projects and, for a counter,
   // GET /item.
   "post-item-comment": { scopes: ["read", "write"], actsAsUser: true },
@@ -70,6 +83,13 @@ export interface ScopePolicy {
    * client can ask for them. Otherwise it's left out.
    */
   scopeChallenges?: boolean;
+  /**
+   * Whether the caller is a hosted project token. It reaches its own project
+   * without looking it up, so some tools need fewer scopes (see
+   * projectTokenScopes), and it has no user, so the tools that act as one
+   * are left out, since they could only fail.
+   */
+  projectToken?: boolean;
 }
 
 /**
@@ -84,6 +104,18 @@ export function isLeftOut(
     scopes !== undefined &&
     !scopeChallenges &&
     needed.some((scope) => !scopes.includes(scope))
+  );
+}
+
+/** Whether to leave out `tool`: its caller can't use it. */
+export function isToolLeftOut(tool: ToolName, policy: ScopePolicy): boolean {
+  const needs: ToolNeeds = TOOL_NEEDS[tool];
+  if (!policy.projectToken) {
+    return isLeftOut(needs.scopes, policy);
+  }
+  return (
+    needs.actsAsUser ||
+    isLeftOut(needs.projectTokenScopes ?? needs.scopes, policy)
   );
 }
 
