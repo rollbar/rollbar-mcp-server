@@ -1,13 +1,16 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/server";
-import { resolveAuthContext } from "../config.js";
+import type { RollbarAuth } from "../auth.js";
 import { makeRollbarRequest } from "../utils/api.js";
 import { buildProjectParam } from "../utils/project-params.js";
 import { injectProjectIdBodyParam } from "../utils/params.js";
 import { RollbarApiResponse } from "../types/index.js";
 
-export function registerUpdateItemTool(server: McpServer) {
-  server.registerTool(
+export function registerUpdateItemTool(
+  server: McpServer,
+  rollbarAuth: RollbarAuth,
+) {
+  return server.registerTool(
     "update-item",
     {
       description:
@@ -43,7 +46,7 @@ export function registerUpdateItemTool(server: McpServer) {
           .describe(
             "The ID of the team to assign as owner (Advanced/Enterprise accounts only)",
           ),
-        project: buildProjectParam(),
+        project: buildProjectParam(rollbarAuth),
       }),
     },
     async ({
@@ -57,8 +60,8 @@ export function registerUpdateItemTool(server: McpServer) {
       teamId,
       project,
     }) => {
-      const auth = await resolveAuthContext(project);
-      const { token, apiBase } = auth;
+      const auth = await rollbarAuth.resolveAuthContext(project);
+      const { apiBase } = auth;
       const updateData: Record<string, unknown> = {};
 
       if (status !== undefined) updateData.status = status;
@@ -80,7 +83,7 @@ export function registerUpdateItemTool(server: McpServer) {
       const response = await makeRollbarRequest<RollbarApiResponse<unknown>>(
         url,
         "update-item",
-        token,
+        auth,
         {
           method: "PATCH",
           headers: {

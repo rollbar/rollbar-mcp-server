@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AuthContext } from "../config.js";
+import type { AuthContext } from "../auth.js";
 import type {
   RollbarApiResponse,
   RollbarItemResponse,
@@ -55,7 +55,7 @@ export async function getItemByCounter(
   );
   const response = await makeRollbarRequest<
     RollbarApiResponse<RollbarItemResponse>
-  >(url, toolName, auth.token);
+  >(url, toolName, auth);
   const item = getRollbarResult(response, "item");
   if (!Number.isSafeInteger(item.id) || item.id <= 0) {
     throw new Error("Invalid Rollbar API response: missing item ID");

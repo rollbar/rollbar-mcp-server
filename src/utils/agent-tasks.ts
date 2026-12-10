@@ -1,4 +1,4 @@
-import { resolveUserAuthContext } from "../config.js";
+import type { RollbarAuth } from "../auth.js";
 import type {
   RollbarAgentTaskListResponse,
   RollbarAgentTaskStartResponse,
@@ -27,15 +27,16 @@ type AgentTaskStart =
 
 /** Start one task. An uncertain POST must never be automatically retried. */
 export async function startAgentTask(
+  rollbarAuth: RollbarAuth,
   request: AgentTaskStart,
 ): Promise<RollbarAgentTaskStartResponse> {
-  const auth = resolveUserAuthContext();
+  const auth = await rollbarAuth.resolveUserAuthContext();
   const response = await makeRollbarRequest<
     RollbarApiResponse<RollbarAgentTaskStartResponse>
   >(
     `${auth.apiBase}/agent_tasks/${request.kind}`,
     `start-${request.kind}`,
-    auth.token,
+    auth,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -68,15 +69,16 @@ export async function startAgentTask(
 
 /** Read one snapshot of a run; the caller decides when to check again. */
 export async function getAgentTaskStatus(
+  rollbarAuth: RollbarAuth,
   taskSessionId: string,
 ): Promise<RollbarAgentTaskStatusResponse> {
-  const auth = resolveUserAuthContext("read");
+  const auth = await rollbarAuth.resolveUserAuthContext("read");
   const response = await makeRollbarRequest<
     RollbarApiResponse<RollbarAgentTaskStatusResponse>
   >(
     `${auth.apiBase}/agent_tasks/${encodeURIComponent(taskSessionId)}`,
     "get-agent-task-status",
-    auth.token,
+    auth,
     { method: "GET" },
   );
   const result = getRollbarResult(response, "agent task status");
@@ -88,9 +90,10 @@ export async function getAgentTaskStatus(
 
 /** Read one candidate page; the backend owns ordering, visibility and expiry. */
 export async function listAgentTasks(
+  rollbarAuth: RollbarAuth,
   params: ListAgentTasksParams,
 ): Promise<RollbarAgentTaskListResponse> {
-  const auth = resolveUserAuthContext("read");
+  const auth = await rollbarAuth.resolveUserAuthContext("read");
   const query = new URLSearchParams({
     project_slug: params.project_slug,
     item_counter: String(params.item_counter),
@@ -99,7 +102,7 @@ export async function listAgentTasks(
   if (params.offset !== undefined) query.set("offset", String(params.offset));
   const response = await makeRollbarRequest<
     RollbarApiResponse<RollbarAgentTaskListResponse>
-  >(`${auth.apiBase}/agent_tasks?${query}`, "list-agent-tasks", auth.token, {
+  >(`${auth.apiBase}/agent_tasks?${query}`, "list-agent-tasks", auth, {
     method: "GET",
   });
   const result = getRollbarResult(response, "agent task list");
@@ -135,16 +138,17 @@ function isAgentTaskState(value: unknown): value is RollbarAgentTaskState {
 
 /** Submit feedback once; callers decide whether to retry a failed delivery. */
 export async function sendResolveFeedback(
+  rollbarAuth: RollbarAuth,
   taskSessionId: string,
   content: string,
 ): Promise<RollbarResolveFeedbackResponse> {
-  const auth = resolveUserAuthContext("write");
+  const auth = await rollbarAuth.resolveUserAuthContext("write");
   const response = await makeRollbarRequest<
     RollbarApiResponse<RollbarResolveFeedbackResponse>
   >(
     `${auth.apiBase}/agent_tasks/${encodeURIComponent(taskSessionId)}/feedback`,
     "send-resolve-feedback",
-    auth.token,
+    auth,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },

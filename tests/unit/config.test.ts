@@ -1,33 +1,17 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 describe('config utilities', () => {
   let getUserAgent: any;
-  let originalToken: string | undefined; // Preserve any real token injected by CI so we can restore it later.
   let packageVersion: string;
 
   beforeEach(async () => {
     vi.resetModules();
-    vi.stubEnv('ROLLBAR_USER_ACCESS_TOKEN', undefined);
-    originalToken = process.env.ROLLBAR_ACCESS_TOKEN;
-    // Force a token during the test run only when CI hasn't provided one so importing config.ts doesn't call process.exit.
-    if (originalToken === undefined) {
-      process.env.ROLLBAR_ACCESS_TOKEN = 'test-token';
-    }
     const packageJsonModule = await import('../../package.json', { with: { type: 'json' } });
     packageVersion = packageJsonModule.default.version;
 
+    // Importing config.ts reads no configuration, so no token is needed.
     const configModule = await import('../../src/config.js');
     getUserAgent = configModule.getUserAgent;
-  });
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    // Put back the original token (or clear it) so parallel tests see the same environment state.
-    if (originalToken === undefined) {
-      delete process.env.ROLLBAR_ACCESS_TOKEN;
-    } else {
-      process.env.ROLLBAR_ACCESS_TOKEN = originalToken;
-    }
   });
 
   describe('getUserAgent', () => {

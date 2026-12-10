@@ -1,13 +1,16 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/server";
-import { resolveAuthContext } from "../config.js";
+import type { RollbarAuth } from "../auth.js";
 import { makeRollbarRequest } from "../utils/api.js";
 import { buildProjectParam } from "../utils/project-params.js";
 import { injectProjectIdQueryParam } from "../utils/params.js";
 import { RollbarApiResponse, RollbarTopItemResponse } from "../types/index.js";
 
-export function registerGetTopItemsTool(server: McpServer) {
-  server.registerTool(
+export function registerGetTopItemsTool(
+  server: McpServer,
+  rollbarAuth: RollbarAuth,
+) {
+  return server.registerTool(
     "get-top-items",
     {
       description: "Get list of top items in the Rollbar project",
@@ -16,19 +19,25 @@ export function registerGetTopItemsTool(server: McpServer) {
           .string()
           .default("production")
           .describe("Environment name (default: production)"),
-        project: buildProjectParam(),
+        project: buildProjectParam(rollbarAuth),
       }),
     },
     async ({ environment, project }) => {
-      const auth = await resolveAuthContext(project);
-      const { token, apiBase } = auth;
+      const auth = await rollbarAuth.resolveAuthContext(project);
+      const { apiBase } = auth;
+      // Encoded, so the environment stays one query value, whatever it contains
+      const query = new URLSearchParams({
+        hours: "24",
+        environments: environment,
+        sort: "occurrences",
+      });
       const reportUrl = injectProjectIdQueryParam(
-        `${apiBase}/reports/top_active_items?hours=24&environments=${environment}&sort=occurrences`,
+        `${apiBase}/reports/top_active_items?${query}`,
         auth,
       );
       const reportResponse = await makeRollbarRequest<
         RollbarApiResponse<RollbarTopItemResponse>
-      >(reportUrl, "get-top-items", token);
+      >(reportUrl, "get-top-items", auth);
 
       if (reportResponse.err !== 0) {
         const errorMessage =

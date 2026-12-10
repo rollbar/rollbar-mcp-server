@@ -80,9 +80,11 @@ describe("replay resource access with real authentication", () => {
       await import("../../src/tools/get-replay.js");
     const { registerAllResources } =
       await import("../../src/resources/index.js");
+    const { loadLocalAuth } = await import("../helpers/local-auth.js");
+    const { auth } = await loadLocalAuth();
     server = new McpServer({ name: "rollbar-test", version: "1.0.0" });
-    registerGetReplayTool(server);
-    registerAllResources(server);
+    registerGetReplayTool(server, auth);
+    registerAllResources(server, auth);
     client = new Client({ name: "replay-test", version: "1.0.0" });
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair();
@@ -132,7 +134,7 @@ describe("replay resource access with real authentication", () => {
   );
 
   it.each(["user", "account"])(
-    "rejects both replay entry points when %s mode can actually reach multiple projects",
+    "names the project in the link when %s mode can actually reach multiple projects",
     async (mode) => {
       if (mode === "user") {
         configFile({ userToken: "user-token", projects: projectTokens });
@@ -142,24 +144,28 @@ describe("replay resource access with real authentication", () => {
       }
       await connect();
 
+      // A link without a project can't say which one it's from.
       await expect(client.readResource({ uri })).rejects.toThrow(
-        "Direct replay resource access is not supported when multiple projects are configured",
+        "This replay link doesn't name a project, and there are several",
       );
       const result = await client.callTool({
         name: "get-replay",
         arguments: { ...replayArgs, project: "456" },
       });
-      expect(result.isError).toBe(true);
+      expect(result.isError).toBeFalsy();
+      const projectUri = "rollbar://replay/456/production/session/replay";
       expect(result.content).toContainEqual(
-        expect.objectContaining({
-          type: "text",
-          text: expect.stringContaining(
-            'delivery="resource" is not supported when multiple projects are configured',
-          ),
-        }),
+        expect.objectContaining({ type: "resource_link", uri: projectUri }),
       );
+      const resource = await client.readResource({ uri: projectUri });
+      expect(resource.contents[0]).toMatchObject({
+        uri: projectUri,
+        text: JSON.stringify(replay),
+      });
+      // The read is served from what the tool cached.
       expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
         `${apiBase}/projects`,
+        `${replayUrl}?project_id=456`,
       ]);
     },
   );

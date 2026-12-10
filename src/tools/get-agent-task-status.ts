@@ -1,10 +1,14 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
+import type { RollbarAuth } from "../auth.js";
 import { taskSessionIdSchema } from "../utils/agent-task-params.js";
 import { getAgentTaskStatus } from "../utils/agent-tasks.js";
 
-export function registerGetAgentTaskStatusTool(server: McpServer) {
-  server.registerTool(
+export function registerGetAgentTaskStatusTool(
+  server: McpServer,
+  rollbarAuth: RollbarAuth,
+) {
+  return server.registerTool(
     "get-agent-task-status",
     {
       description:
@@ -21,7 +25,7 @@ export function registerGetAgentTaskStatusTool(server: McpServer) {
       },
     },
     async ({ task_session_id }) => {
-      const result = await getAgentTaskStatus(task_session_id);
+      const result = await getAgentTaskStatus(rollbarAuth, task_session_id);
       return { content: [{ type: "text", text: JSON.stringify(result) }] };
     },
   );

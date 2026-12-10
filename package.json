@@ -7,12 +7,21 @@
     "url": "git+https://github.com/rollbar/rollbar-mcp-server.git"
   },
   "main": "build/index.js",
+  "exports": {
+    ".": "./build/index.js",
+    "./hosted": {
+      "types": "./build/hosted.d.ts",
+      "default": "./build/hosted.js"
+    },
+    "./package.json": "./package.json"
+  },
   "type": "module",
   "bin": {
     "rollbar-mcp-server": "build/index.js"
   },
   "scripts": {
     "build": "tsc && chmod 755 build/index.js",
+    "prepack": "npm run build",
     "lint": "npx eslint src --ext .ts,.tsx",
     "lint:fix": "npx eslint src --ext .ts,.tsx --fix",
     "format": "prettier --check src",

@@ -1,33 +1,28 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { McpServer } from '@modelcontextprotocol/server';
 import { registerUpdateItemTool } from '../../../src/tools/update-item.js';
+import type { RollbarAuth } from '../../../src/auth.js';
 import { mockErrorResponse } from '../../fixtures/rollbar-responses.js';
 
 vi.mock('../../../src/utils/api.js', () => ({
   makeRollbarRequest: vi.fn()
 }));
 
-vi.mock('../../../src/config.js', () => ({
-  HAS_ACCOUNT_TOKEN: false,
-  PROJECTS: [
+const rollbarAuth = {
+  reachesAnyProject: false,
+  projects: [
     {
       name: 'default',
       token: 'test-token',
       apiBase: 'https://api.rollbar.com/api/1',
     },
   ],
-  resolveProject: vi.fn(() => ({
-    name: 'default',
-    token: 'test-token',
-    apiBase: 'https://api.rollbar.com/api/1',
-  })),
   resolveAuthContext: vi.fn(async () => ({
     token: 'test-token',
     tokenType: 'project',
     apiBase: 'https://api.rollbar.com/api/1',
   })),
-  getUserAgent: (toolName: string) => `rollbar-mcp-server/test (tool: ${toolName})`,
-}));
+} as unknown as RollbarAuth;
 
 describe('update-item tool', () => {
   let server: McpServer;
@@ -45,7 +40,7 @@ describe('update-item tool', () => {
       })
     } as any;
 
-    registerUpdateItemTool(server);
+    registerUpdateItemTool(server, rollbarAuth);
   });
 
   afterEach(() => {
@@ -90,7 +85,7 @@ describe('update-item tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/item/123',
       'update-item',
-      'test-token',
+      expect.objectContaining({ token: 'test-token' }),
       {
         method: 'PATCH',
         headers: {
@@ -125,7 +120,7 @@ describe('update-item tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/item/456',
       'update-item',
-      'test-token',
+      expect.objectContaining({ token: 'test-token' }),
       {
         method: 'PATCH',
         headers: {
@@ -203,7 +198,7 @@ describe('update-item tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/item/123',
       'update-item',
-      'test-token',
+      expect.objectContaining({ token: 'test-token' }),
       {
         method: 'PATCH',
         headers: {
@@ -230,7 +225,7 @@ describe('update-item tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/item/123',
       'update-item',
-      'test-token',
+      expect.objectContaining({ token: 'test-token' }),
       expect.any(Object)
     );
   });
@@ -304,7 +299,7 @@ describe('update-item tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/item/123',
       'update-item',
-      'test-token',
+      expect.objectContaining({ token: 'test-token' }),
       {
         method: 'PATCH',
         headers: {
@@ -316,8 +311,7 @@ describe('update-item tool', () => {
   });
 
   it('should merge project_id into the JSON body in account mode (PATCH /item/{id})', async () => {
-    const { resolveAuthContext } = await import('../../../src/config.js');
-    (resolveAuthContext as any).mockResolvedValueOnce({
+    vi.mocked(rollbarAuth.resolveAuthContext).mockResolvedValueOnce({
       token: 'acct-token',
       tokenType: 'account',
       projectId: 44,
@@ -338,7 +332,7 @@ describe('update-item tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/item/123',
       'update-item',
-      'acct-token',
+      expect.objectContaining({ token: 'acct-token' }),
       {
         method: 'PATCH',
         headers: {

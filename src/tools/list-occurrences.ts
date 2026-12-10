@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/server";
-import { resolveAuthContext } from "../config.js";
+import type { RollbarAuth } from "../auth.js";
 import { makeRollbarRequest } from "../utils/api.js";
 import { buildProjectParam } from "../utils/project-params.js";
 import { injectProjectIdQueryParam } from "../utils/params.js";
@@ -33,8 +33,11 @@ const GROUP_STATUS_GROUP = 2;
 // InsufficientBudgetError at request time.
 const MIN_MAX_TOKENS = 100;
 
-export function registerListOccurrencesTool(server: McpServer) {
-  server.registerTool(
+export function registerListOccurrencesTool(
+  server: McpServer,
+  rollbarAuth: RollbarAuth,
+) {
+  return server.registerTool(
     "list-occurrences",
     {
       description: "List occurrences (instances) for a Rollbar item by counter",
@@ -70,12 +73,12 @@ export function registerListOccurrencesTool(server: McpServer) {
           .describe(
             `Target budget for the complete response, in tokens (default: 20000, minimum: ${MIN_MAX_TOKENS}; approx. max_tokens*4 characters). Every occurrence selected by the backend for this page is always represented, in backend order — never dropped. Each occurrence is rendered at one of four tiers depending on available budget: "full" (complete/lightly-truncated occurrence), "compact" (small diagnostic summary: level, environment, framework, language, platform, context, code_version, version, exception class/message), "id_timestamp" (id + timestamp only), or "id_only" (id only). The allocator fills the budget by upgrading occurrences tier-by-tier rather than splitting it evenly up front, so several occurrences can retain real diagnostic detail instead of all being collapsed to bare stubs. The response includes a top-level "_truncation" field describing what happened when any occurrence is below "full". The final response is bounded at max_tokens*4 characters plus a small, fixed overhead margin — never a hard byte-exact cap, but drops are never used to enforce it. If even the id_only representation cannot fit every occurrence in "limit", the call fails with an actionable error asking you to lower limit or raise max_tokens, rather than returning a silently partial page.`,
           ),
-        project: buildProjectParam(),
+        project: buildProjectParam(rollbarAuth),
       }),
     },
     async ({ counter, limit, page, last_id, max_tokens, project }) => {
-      const auth = await resolveAuthContext(project);
-      const { token, apiBase } = auth;
+      const auth = await rollbarAuth.resolveAuthContext(project);
+      const { apiBase } = auth;
 
       const item = await getItemByCounter(counter, auth, "list-occurrences");
 
@@ -132,7 +135,7 @@ export function registerListOccurrencesTool(server: McpServer) {
       );
       const instancesResponse = await makeRollbarRequest<
         RollbarApiResponse<RollbarListOccurrencesResponse>
-      >(instancesUrl, "list-occurrences", token);
+      >(instancesUrl, "list-occurrences", auth);
 
       if (!instancesResponse || typeof instancesResponse !== "object") {
         throw new Error(

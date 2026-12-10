@@ -1,36 +1,57 @@
+import type { ApiAccess } from "../auth.js";
 import { RollbarApiResponse } from "../types/index.js";
+import { sendWithAccess } from "./api.js";
+import { accessCacheKey } from "./cache-key.js";
 
+/** What's kept of each project: all that list-projects and lookups use. */
 export interface RollbarProject {
   id: number;
   name: string;
   status: string;
-  account_id?: number;
-  [key: string]: unknown;
 }
 
 interface CacheEntry {
   projects: RollbarProject[];
+  /** When `projects` was fetched, or 0 when it never was. */
+  fetchedAt: number;
   fetchPromise?: Promise<RollbarProject[]>;
 }
 
-// Cache is keyed by `${apiBase}::${token}` so multiple account tokens (in
-// theory) or api bases don't collide, and is intentionally process-lifetime:
-// we never refetch on our own initiative, only on an explicit lookup miss.
+// Cache is keyed by accessCacheKey() so different tokens or api bases don't
+// collide. An entry is used for this long, so a project that's added,
+// renamed or removed shows up in list-projects within that time. A lookup
+// miss refetches at once.
+const MAX_AGE_MS = 10 * 60 * 1000;
+
 const cache = new Map<string, CacheEntry>();
 
-function cacheKey(token: string, apiBase: string): string {
-  return `${apiBase}::${token}`;
+// A hosted server sees a new token for every caller, and an OAuth access
+// token lasts 15 minutes, so the oldest tokens' entries are dropped past
+// this many.
+const MAX_CACHED_TOKENS = 1000;
+
+function remember(key: string, entry: CacheEntry): void {
+  // An entry older than MAX_AGE_MS is never served again, only fetched
+  // anew, and one kept under a replaced token is never even looked up. So
+  // they're dropped, rather than held until MAX_CACHED_TOKENS is reached.
+  const now = Date.now();
+  for (const [other, cached] of cache) {
+    if (!cached.fetchPromise && now - cached.fetchedAt >= MAX_AGE_MS) {
+      cache.delete(other);
+    }
+  }
+  cache.delete(key);
+  cache.set(key, entry);
+  while (cache.size > MAX_CACHED_TOKENS) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
 }
 
-async function fetchProjects(
-  token: string,
-  apiBase: string,
-): Promise<RollbarProject[]> {
-  const response = await fetch(`${apiBase}/projects`, {
-    headers: {
-      "X-Rollbar-Access-Token": token,
-      Accept: "application/json",
-    },
+async function fetchProjects(access: ApiAccess): Promise<RollbarProject[]> {
+  const response = await sendWithAccess(`${access.apiBase}/projects`, access, {
+    headers: { Accept: "application/json" },
   });
 
   if (!response.ok) {
@@ -48,54 +69,58 @@ async function fetchProjects(
     );
   }
 
-  return (body.result || []).filter((p) => p.status === "enabled");
+  // Only what's used is kept: a hosted server caches up to
+  // MAX_CACHED_TOKENS lists, and the API returns more about each project.
+  return (body.result || [])
+    .filter((p) => p.status === "enabled")
+    .map(({ id, name, status }) => ({ id, name, status }));
 }
 
 async function getOrFetch(
-  token: string,
-  apiBase: string,
+  access: ApiAccess,
   forceRefresh: boolean,
 ): Promise<RollbarProject[]> {
-  const key = cacheKey(token, apiBase);
-  let entry = cache.get(key);
+  const key = accessCacheKey(access);
+  const entry = cache.get(key);
 
-  if (forceRefresh || !entry) {
-    const fetchPromise = fetchProjects(token, apiBase);
-    const previousProjects = entry?.projects ?? [];
-    entry = { projects: previousProjects, fetchPromise };
-    cache.set(key, entry);
-    try {
-      const projects = await fetchPromise;
-      cache.set(key, { projects });
-      return projects;
-    } catch (error) {
-      // Fetch failed: drop the rejected promise from the cache so the next
-      // call retries against the API instead of replaying this same
-      // rejection forever, while preserving any previously successful
-      // project list for the caller to fall back on.
-      cache.set(key, { projects: previousProjects });
-      throw error;
+  if (entry && !forceRefresh) {
+    if (entry.fetchPromise) {
+      return entry.fetchPromise;
+    }
+    if (Date.now() - entry.fetchedAt < MAX_AGE_MS) {
+      return entry.projects;
     }
   }
 
-  if (entry.fetchPromise) {
-    return entry.fetchPromise;
+  const fetchPromise = fetchProjects(access);
+  const previous: CacheEntry = {
+    projects: entry?.projects ?? [],
+    fetchedAt: entry?.fetchedAt ?? 0,
+  };
+  remember(key, { ...previous, fetchPromise });
+  try {
+    const projects = await fetchPromise;
+    remember(key, { projects, fetchedAt: Date.now() });
+    return projects;
+  } catch (error) {
+    // Fetch failed: drop the rejected promise from the cache so the next
+    // call retries against the API instead of replaying this same
+    // rejection forever, while preserving any previously successful
+    // project list (and when it was fetched) for the caller to fall back on.
+    remember(key, previous);
+    throw error;
   }
-
-  return entry.projects;
 }
 
 /**
  * Returns the cached list of enabled projects for this account token,
- * fetching from GET /projects on first use. Never refetches automatically
- * on subsequent calls — only refreshOnce() (used internally by
- * resolveProjectId on a lookup miss) forces a refetch.
+ * fetching from GET /projects on first use and once the list is older than
+ * MAX_AGE_MS. resolveProjectId also refetches on a lookup miss.
  */
 export async function getProjects(
-  token: string,
-  apiBase: string,
+  access: ApiAccess,
 ): Promise<RollbarProject[]> {
-  return getOrFetch(token, apiBase, false);
+  return getOrFetch(access, false);
 }
 
 function matchProject(
@@ -123,11 +148,10 @@ function matchProject(
  * project, that project is auto-selected as the default.
  */
 export async function resolveProjectId(
-  token: string,
-  apiBase: string,
+  access: ApiAccess,
   project: string | undefined,
 ): Promise<number> {
-  let projects = await getProjects(token, apiBase);
+  let projects = await getProjects(access);
 
   if (project === undefined) {
     if (projects.length === 1) {
@@ -136,7 +160,7 @@ export async function resolveProjectId(
     if (projects.length === 0) {
       // Give the refresh-once behavior a chance in case the cache was
       // populated before any projects existed on the account.
-      projects = await getOrFetch(token, apiBase, true);
+      projects = await getOrFetch(access, true);
       if (projects.length === 1) {
         return projects[0].id;
       }
@@ -154,7 +178,7 @@ export async function resolveProjectId(
   }
 
   // Lookup miss: refresh once in case a new project was added, then retry.
-  const refreshed = await getOrFetch(token, apiBase, true);
+  const refreshed = await getOrFetch(access, true);
   const retryMatch = matchProject(refreshed, project);
   if (retryMatch) {
     return retryMatch.id;
@@ -165,7 +189,12 @@ export async function resolveProjectId(
   );
 }
 
-/** Test-only helper to reset the process-lifetime cache between tests. */
+/** Test-only: how many tokens have an entry. */
+export function __cachedTokenCountForTests(): number {
+  return cache.size;
+}
+
+/** Test-only helper to reset the cache between tests. */
 export function __resetProjectsCacheForTests(): void {
   cache.clear();
 }

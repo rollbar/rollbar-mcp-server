@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { resolveProjectScope } from "../config.js";
+import type { RollbarAuth } from "../auth.js";
 import type {
   RollbarApiResponse,
   RollbarMetricsColumn,
@@ -220,8 +220,11 @@ function oversizeMessage(
   return `The result is ${size} characters, over this tool's ${MAX_RESPONSE_CHARS}-character limit. ${advice}${hint ? ` ${hint}` : ""}`;
 }
 
-export function registerGetMetricsTool(server: McpServer) {
-  server.registerTool(
+export function registerGetMetricsTool(
+  server: McpServer,
+  rollbarAuth: RollbarAuth,
+) {
+  return server.registerTool(
     "get-metrics",
     {
       description: DESCRIPTION,
@@ -340,7 +343,7 @@ export function registerGetMetricsTool(server: McpServer) {
           .describe(
             "Rows to skip (default 0). Pass next_offset from a full page.",
           ),
-        project: buildProjectsParam(),
+        project: buildProjectsParam(rollbarAuth),
       }),
       annotations: { readOnlyHint: true },
     },
@@ -407,7 +410,7 @@ export function registerGetMetricsTool(server: McpServer) {
           .map((aggregate) => aggregate.alias),
       );
 
-      const scope = await resolveProjectScope(project);
+      const scope = await rollbarAuth.resolveProjectScope(project);
       const body = {
         start_time,
         end_time,
@@ -423,7 +426,7 @@ export function registerGetMetricsTool(server: McpServer) {
 
       const response = await makeRollbarRequest<
         RollbarApiResponse<RollbarTableMetricsResponse>
-      >(`${scope.apiBase}/metrics/${table}`, "get-metrics", scope.token, {
+      >(`${scope.apiBase}/metrics/${table}`, "get-metrics", scope, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),

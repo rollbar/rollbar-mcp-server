@@ -1,31 +1,16 @@
 import "./load-env.js";
 import "./utils/proxy.js";
-import { McpServer } from "@modelcontextprotocol/server";
-import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
-import { registerAllTools } from "./tools/index.js";
-import { registerAllResources } from "./resources/index.js";
-
-// Create server instance
-const server = new McpServer(
-  {
-    name: "rollbar",
-    version: "0.0.1",
-  },
-  {
-    capabilities: {
-      resources: {},
-      tools: {},
-    },
-  },
-);
-
-// Register all tools
-registerAllResources(server);
-registerAllTools(server);
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { createLocalAuth, loadLocalCredentials } from "./local-auth.js";
+import { createServer } from "./server-factory.js";
 
 async function main() {
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
+  const local = await loadLocalCredentials();
+  // A server per connection, so both protocol eras are served: a 2026-07-28
+  // client and a 2025-era one each get their own.
+  serveStdio(async () => createServer(await createLocalAuth(local)), {
+    onerror: (error) => console.error("MCP stdio error:", error),
+  });
   console.error("Rollbar MCP Server running on stdio");
 }
 

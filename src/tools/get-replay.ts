@@ -3,7 +3,8 @@ import path from "node:path";
 import { tmpdir } from "node:os";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { PROJECTS, getAccountModeInfo, resolveAuthContext } from "../config.js";
+import type { RollbarAuth } from "../auth.js";
+import type { ToolOptions } from "./index.js";
 import { buildProjectParam } from "../utils/project-params.js";
 import {
   buildReplayResourceUri,
@@ -53,8 +54,24 @@ async function writeReplayToFile(
   return filePath;
 }
 
-export function registerGetReplayTool(server: McpServer) {
-  server.registerTool(
+export function registerGetReplayTool(
+  server: McpServer,
+  rollbarAuth: RollbarAuth,
+  { hosted = false }: ToolOptions = {},
+) {
+  // A hosted server never writes to its own disk.
+  const delivery = hosted
+    ? z
+        .enum(["resource"])
+        .optional()
+        .describe(
+          "How to return the replay payload: 'resource' (the default) returns a rollbar:// link.",
+        )
+    : DELIVERY_MODE.optional().describe(
+        "How to return the replay payload. Defaults to 'file' (writes JSON to a temp file); 'resource' returns a rollbar:// link.",
+      );
+
+  return server.registerTool(
     "get-replay",
     {
       description: "Get replay data for a specific session replay in Rollbar",
@@ -68,39 +85,33 @@ export function registerGetReplayTool(server: McpServer) {
           .min(1)
           .describe("Session identifier that owns the replay"),
         replayId: z.string().min(1).describe("Replay identifier to retrieve"),
-        delivery: DELIVERY_MODE.optional().describe(
-          "How to return the replay payload. Defaults to 'file' (writes JSON to a temp file); 'resource' returns a rollbar:// link.",
-        ),
-        project: buildProjectParam(),
+        delivery,
+        project: buildProjectParam(rollbarAuth),
       }),
     },
     async ({ environment, sessionId, replayId, delivery, project }) => {
-      const deliveryMode = delivery ?? "file";
-      const auth = await resolveAuthContext(project);
-      const { token, apiBase } = auth;
+      const deliveryMode = delivery ?? (hosted ? "resource" : "file");
 
-      if (deliveryMode === "resource") {
-        const accountMode = await getAccountModeInfo();
-        // In a hybrid config (account token + explicit project tokens), each
-        // explicit project entry is an additional addressable project beyond
-        // whatever the account token itself can reach, so it must count
-        // toward the single-project check too.
-        const tooManyProjects = accountMode.active
-          ? (accountMode.enabledProjectCount ?? 0) + PROJECTS.length > 1
-          : PROJECTS.length > 1;
-        if (tooManyProjects) {
-          throw new Error(
-            'delivery="resource" is not supported when multiple projects are configured. Use delivery="file" and specify the project parameter instead.',
-          );
-        }
+      // The link names the project when there is one. One that doesn't can
+      // only be read while there's a single project to choose. Checked before
+      // resolving the project, whose own "specify a project" error would
+      // otherwise come first and not say why a link needs one.
+      if (
+        deliveryMode === "resource" &&
+        !project &&
+        (await rollbarAuth.reachesSeveralProjects())
+      ) {
+        throw new Error(
+          'delivery="resource" needs the project parameter here: there are several projects, and the replay link has to name one.',
+        );
       }
+
+      const auth = await rollbarAuth.resolveAuthContext(project);
 
       const replayData = await fetchReplayData(
         environment,
         sessionId,
         replayId,
-        token,
-        apiBase,
         auth,
       );
 
@@ -108,9 +119,12 @@ export function registerGetReplayTool(server: McpServer) {
         environment,
         sessionId,
         replayId,
+        project,
       );
 
-      cacheReplayData(resourceUri, replayData);
+      if (!hosted) {
+        cacheReplayData(resourceUri, auth, replayData);
+      }
 
       if (deliveryMode === "file") {
         const filePath = await writeReplayToFile(

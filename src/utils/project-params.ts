@@ -1,8 +1,13 @@
 import { z } from "zod";
-import { HAS_ACCOUNT_TOKEN, PROJECTS } from "../config.js";
+import type { RollbarAuth } from "../auth.js";
 
-export function buildProjectParam() {
-  if (PROJECTS.length === 0 || HAS_ACCOUNT_TOKEN) {
+type ProjectSource = Pick<RollbarAuth, "projects" | "reachesAnyProject">;
+
+export function buildProjectParam({
+  projects,
+  reachesAnyProject,
+}: ProjectSource) {
+  if (projects.length === 0 || reachesAnyProject) {
     // Account-token mode (no project-token entries configured, or a hybrid
     // config combining explicit project tokens with an account token): the
     // set of valid project names/ids is dynamic (resolved from the account
@@ -18,14 +23,22 @@ export function buildProjectParam() {
         "Project name or numeric id (optional when the account has exactly one enabled project)",
       );
   }
-  if (PROJECTS.length === 1) {
+  if (projects.length === 1) {
     return z
       .string()
       .optional()
       .describe("Project name (optional when only one project is configured)");
   }
-  const names = PROJECTS.map((p) => p.name) as [string, ...string[]];
-  return z.enum(names).describe(`Project name. One of: ${names.join(", ")}`);
+  // Project tokens only. Not an enum of their names: the schema is fixed when
+  // the connection opens, and a login made after that is used in place of
+  // the project tokens, by its projects' Rollbar names or ids.
+  // resolveAuthContext() rejects an unknown name and lists the right ones.
+  const names = projects.map((p) => p.name).join(", ");
+  return z
+    .string()
+    .describe(
+      `Project name. One of: ${names}. While logged in to Rollbar, the project's Rollbar name or id.`,
+    );
 }
 
 /**
@@ -33,14 +46,19 @@ export function buildProjectParam() {
  * in one request: it also accepts a list, and an omitted project means every
  * project the token can read. Pair with resolveProjectScope().
  */
-export function buildProjectsParam() {
-  if (PROJECTS.length > 1 && !HAS_ACCOUNT_TOKEN) {
+export function buildProjectsParam(source: ProjectSource) {
+  const projects = z.union([z.string(), z.array(z.string()).min(1)]);
+  if (source.projects.length > 1 && !source.reachesAnyProject) {
     // Project tokens only: each reaches just its own project, so the caller
-    // must still pick one.
-    return buildProjectParam();
+    // must still pick one. A list is accepted all the same, as a name is in
+    // buildProjectParam(), for a login made after the connection opened:
+    // resolveProjectScope() refuses one while there's no login.
+    const names = source.projects.map((p) => p.name).join(", ");
+    return projects.describe(
+      `Project name. One of: ${names}. While logged in to Rollbar, the project's Rollbar name or id, or a list of them.`,
+    );
   }
-  return z
-    .union([z.string(), z.array(z.string()).min(1)])
+  return projects
     .optional()
     .describe(
       "Project name or id, or a list of them. Omit for every project the token can read. A list needs an account or user token.",
