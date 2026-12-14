@@ -97,17 +97,26 @@ async function getOrFetch(
     projects: entry?.projects ?? [],
     fetchedAt: entry?.fetchedAt ?? 0,
   };
-  remember(key, { ...previous, fetchPromise });
+  const pending: CacheEntry = { ...previous, fetchPromise };
+  remember(key, pending);
+  // A forced refresh can start while this fetch runs, and finish first. So
+  // this fetch's result, or the list it replaced, is only saved while the
+  // entry is still this fetch's.
+  const isCurrent = () => cache.get(key) === pending;
   try {
     const projects = await fetchPromise;
-    remember(key, { projects, fetchedAt: Date.now() });
+    if (isCurrent()) {
+      remember(key, { projects, fetchedAt: Date.now() });
+    }
     return projects;
   } catch (error) {
     // Fetch failed: drop the rejected promise from the cache so the next
     // call retries against the API instead of replaying this same
     // rejection forever, while preserving any previously successful
     // project list (and when it was fetched) for the caller to fall back on.
-    remember(key, previous);
+    if (isCurrent()) {
+      remember(key, previous);
+    }
     throw error;
   }
 }

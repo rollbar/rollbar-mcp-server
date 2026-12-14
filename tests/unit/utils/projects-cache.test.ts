@@ -301,4 +301,54 @@ describe("projects-cache", () => {
       /No enabled Rollbar projects found/,
     );
   });
+
+  describe("overlapping refreshes", () => {
+    const withNew = [...allProjects, { id: 4, name: "New", status: "enabled" }];
+
+    // Two lookups miss "New" at once, so each starts a refresh. The first
+    // refresh is held until `finishFirst` is called; the second finishes at
+    // once with a list that has "New".
+    async function startTwoRefreshes() {
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({ err: 0, result: allProjects }),
+      );
+      await getProjects(access);
+      let finishFirst!: (response: unknown) => void;
+      let failFirst!: (error: Error) => void;
+      fetchMock
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve, reject) => {
+              finishFirst = resolve;
+              failFirst = reject;
+            }),
+        )
+        .mockResolvedValueOnce(jsonResponse({ err: 0, result: withNew }));
+
+      const first = resolveProjectId(access, "New");
+      const second = resolveProjectId(access, "New");
+      expect(await second).toBe(4);
+      return { first, finishFirst, failFirst };
+    }
+
+    it("keeps the newer list when an older refresh finishes after it", async () => {
+      const { first, finishFirst } = await startTwoRefreshes();
+
+      finishFirst(jsonResponse({ err: 0, result: allProjects }));
+      await expect(first).rejects.toThrow(/Unknown project "New"/);
+
+      expect(await resolveProjectId(access, "New")).toBe(4);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it("keeps the newer list when an older refresh fails after it", async () => {
+      const { first, failFirst } = await startTwoRefreshes();
+
+      failFirst(new Error("network error"));
+      await expect(first).rejects.toThrow(/network error/);
+
+      expect(await resolveProjectId(access, "New")).toBe(4);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+  });
 });
