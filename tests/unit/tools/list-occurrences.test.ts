@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { McpServer } from "@modelcontextprotocol/server";
 import { registerListOccurrencesTool } from "../../../src/tools/list-occurrences.js";
+import type { RollbarAuth } from "../../../src/auth.js";
 import {
   mockSuccessfulItemResponse,
   mockGroupItemResponse,
@@ -13,28 +14,21 @@ vi.mock("../../../src/utils/api.js", () => ({
   makeRollbarRequest: vi.fn(),
 }));
 
-vi.mock("../../../src/config.js", () => ({
-  HAS_ACCOUNT_TOKEN: false,
-  PROJECTS: [
+const rollbarAuth = {
+  reachesAnyProject: false,
+  projects: [
     {
       name: "default",
       token: "test-token",
       apiBase: "https://api.rollbar.com/api/1",
     },
   ],
-  resolveProject: vi.fn(() => ({
-    name: "default",
-    token: "test-token",
-    apiBase: "https://api.rollbar.com/api/1",
-  })),
   resolveAuthContext: vi.fn(async () => ({
     token: "test-token",
     tokenType: "project",
     apiBase: "https://api.rollbar.com/api/1",
   })),
-  getUserAgent: (toolName: string) =>
-    `rollbar-mcp-server/test (tool: ${toolName})`,
-}));
+} as unknown as RollbarAuth;
 
 // Deliberately NOT mocking ../../../src/utils/truncation.js: Issue 1
 // requires the response-size fallback to be verified against the REAL
@@ -56,7 +50,7 @@ describe("list-occurrences tool", () => {
       }),
     } as any;
 
-    registerListOccurrencesTool(server);
+    registerListOccurrencesTool(server, rollbarAuth);
   });
 
   afterEach(() => {
@@ -106,12 +100,12 @@ describe("list-occurrences tool", () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       "https://api.rollbar.com/api/1/item?counter=42",
       "list-occurrences",
-      "test-token",
+      expect.objectContaining({ token: "test-token" }),
     );
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       "https://api.rollbar.com/api/1/item/1/instances?limit=3&page=1",
       "list-occurrences",
-      "test-token",
+      expect.objectContaining({ token: "test-token" }),
     );
 
     const responseData = JSON.parse(result.content[0].text);
@@ -163,7 +157,7 @@ describe("list-occurrences tool", () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       "https://api.rollbar.com/api/1/item/1/instances?limit=50&page=2",
       "list-occurrences",
-      "test-token",
+      expect.objectContaining({ token: "test-token" }),
     );
   });
 
@@ -177,7 +171,7 @@ describe("list-occurrences tool", () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       "https://api.rollbar.com/api/1/item/1/instances?limit=3&last_id=998",
       "list-occurrences",
-      "test-token",
+      expect.objectContaining({ token: "test-token" }),
     );
   });
 
@@ -367,8 +361,7 @@ describe("list-occurrences tool", () => {
   });
 
   it("should inject project_id as a query param when resolveAuthContext returns account mode", async () => {
-    const { resolveAuthContext } = await import("../../../src/config.js");
-    (resolveAuthContext as any).mockResolvedValueOnce({
+    vi.mocked(rollbarAuth.resolveAuthContext).mockResolvedValueOnce({
       token: "acct-token",
       tokenType: "account",
       projectId: 77,
@@ -389,12 +382,12 @@ describe("list-occurrences tool", () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       "https://api.rollbar.com/api/1/item?counter=42&project_id=77",
       "list-occurrences",
-      "acct-token",
+      expect.objectContaining({ token: "acct-token" }),
     );
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       "https://api.rollbar.com/api/1/item/1/instances?limit=3&page=1&project_id=77",
       "list-occurrences",
-      "acct-token",
+      expect.objectContaining({ token: "acct-token" }),
     );
   });
 

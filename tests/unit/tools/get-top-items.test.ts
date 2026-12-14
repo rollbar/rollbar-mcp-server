@@ -1,33 +1,28 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { McpServer } from '@modelcontextprotocol/server';
 import { registerGetTopItemsTool } from '../../../src/tools/get-top-items.js';
+import type { RollbarAuth } from '../../../src/auth.js';
 import { mockSuccessfulTopItemsResponse, mockErrorResponse } from '../../fixtures/rollbar-responses.js';
 
 vi.mock('../../../src/utils/api.js', () => ({
   makeRollbarRequest: vi.fn()
 }));
 
-vi.mock('../../../src/config.js', () => ({
-  HAS_ACCOUNT_TOKEN: false,
-  PROJECTS: [
+const rollbarAuth = {
+  reachesAnyProject: false,
+  projects: [
     {
       name: 'default',
       token: 'test-token',
       apiBase: 'https://api.rollbar.com/api/1',
     },
   ],
-  resolveProject: vi.fn(() => ({
-    name: 'default',
-    token: 'test-token',
-    apiBase: 'https://api.rollbar.com/api/1',
-  })),
   resolveAuthContext: vi.fn(async () => ({
     token: 'test-token',
     tokenType: 'project',
     apiBase: 'https://api.rollbar.com/api/1',
   })),
-  getUserAgent: (toolName: string) => `rollbar-mcp-server/test (tool: ${toolName})`,
-}));
+} as unknown as RollbarAuth;
 
 describe('get-top-items tool', () => {
   let server: McpServer;
@@ -45,7 +40,7 @@ describe('get-top-items tool', () => {
       })
     } as any;
     
-    registerGetTopItemsTool(server);
+    registerGetTopItemsTool(server, rollbarAuth);
   });
 
   afterEach(() => {
@@ -76,7 +71,7 @@ describe('get-top-items tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/reports/top_active_items?hours=24&environments=staging&sort=occurrences',
       'get-top-items',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
     expect(result.content[0].type).toBe('text');
     const parsed = JSON.parse(result.content[0].text);
@@ -92,7 +87,7 @@ describe('get-top-items tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/reports/top_active_items?hours=24&environments=production&sort=occurrences',
       'get-top-items',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
   });
 
@@ -158,8 +153,19 @@ describe('get-top-items tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/reports/top_active_items?hours=24&environments=development&sort=occurrences',
       'get-top-items',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
+  });
+
+  it('should keep the environment one query value', async () => {
+    makeRollbarRequestMock.mockResolvedValueOnce(mockSuccessfulTopItemsResponse);
+
+    await toolHandler({ environment: 'staging&sort=x#' });
+
+    const url = new URL(makeRollbarRequestMock.mock.calls[0][0]);
+    expect(url.pathname).toBe('/api/1/reports/top_active_items');
+    expect(url.searchParams.getAll('environments')).toEqual(['staging&sort=x#']);
+    expect(url.searchParams.getAll('sort')).toEqual(['occurrences']);
   });
 
   it('should work with explicit project default', async () => {
@@ -170,13 +176,12 @@ describe('get-top-items tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/reports/top_active_items?hours=24&environments=production&sort=occurrences',
       'get-top-items',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
   });
 
   it('should inject project_id as a query param in account mode', async () => {
-    const { resolveAuthContext } = await import('../../../src/config.js');
-    (resolveAuthContext as any).mockResolvedValueOnce({
+    vi.mocked(rollbarAuth.resolveAuthContext).mockResolvedValueOnce({
       token: 'acct-token',
       tokenType: 'account',
       projectId: 88,
@@ -189,7 +194,7 @@ describe('get-top-items tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/reports/top_active_items?hours=24&environments=production&sort=occurrences&project_id=88',
       'get-top-items',
-      'acct-token'
+      expect.objectContaining({ token: 'acct-token' })
     );
   });
 });

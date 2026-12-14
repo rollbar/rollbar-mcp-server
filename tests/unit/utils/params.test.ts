@@ -5,7 +5,7 @@ import {
   injectProjectIdsRepeatedQueryParam,
   injectProjectIdsMetricsFilter,
 } from "../../../src/utils/params.js";
-import type { AuthContext } from "../../../src/config.js";
+import type { AuthContext } from "../../../src/auth.js";
 
 const accountAuth: AuthContext = {
   token: "acct-token",

@@ -1,10 +1,14 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
+import type { RollbarAuth } from "../auth.js";
 import { taskSessionIdSchema } from "../utils/agent-task-params.js";
 import { sendResolveFeedback } from "../utils/agent-tasks.js";
 
-export function registerSendResolveFeedbackTool(server: McpServer) {
-  server.registerTool(
+export function registerSendResolveFeedbackTool(
+  server: McpServer,
+  rollbarAuth: RollbarAuth,
+) {
+  return server.registerTool(
     "send-resolve-feedback",
     {
       description:
@@ -28,7 +32,11 @@ export function registerSendResolveFeedbackTool(server: McpServer) {
       },
     },
     async ({ task_session_id, content }) => {
-      const result = await sendResolveFeedback(task_session_id, content);
+      const result = await sendResolveFeedback(
+        rollbarAuth,
+        task_session_id,
+        content,
+      );
       return { content: [{ type: "text", text: JSON.stringify(result) }] };
     },
   );

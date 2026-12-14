@@ -4,6 +4,9 @@ import { tmpdir } from 'node:os';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { mockSuccessfulReplayResponse, mockErrorResponse } from '../../fixtures/rollbar-responses.js';
 import { buildReplayResourceUri } from '../../../src/resources/index.js';
+// The fakes use RollbarAuth's own several-projects check, over their mocked
+// account mode and projects.
+import { RollbarAuth } from '../../../src/auth.js';
 
 const mkdirMock = vi.fn();
 const writeFileMock = vi.fn();
@@ -17,28 +20,23 @@ vi.mock('node:fs/promises', () => ({
   writeFile: writeFileMock
 }));
 
-vi.mock('../../../src/config.js', () => ({
-  HAS_ACCOUNT_TOKEN: false,
-  PROJECTS: [
+const rollbarAuth = {
+  reachesAnyProject: false,
+  projects: [
     {
       name: 'default',
       token: 'test-token',
       apiBase: 'https://api.rollbar.com/api/1',
     },
   ],
-  resolveProject: vi.fn(() => ({
-    name: 'default',
-    token: 'test-token',
-    apiBase: 'https://api.rollbar.com/api/1',
-  })),
   resolveAuthContext: vi.fn(async () => ({
     token: 'test-token',
     tokenType: 'project',
     apiBase: 'https://api.rollbar.com/api/1',
   })),
   getAccountModeInfo: vi.fn(async () => ({ active: false })),
-  getUserAgent: (toolName: string) => `rollbar-mcp-server/test (tool: ${toolName})`,
-}));
+  reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
+} as unknown as RollbarAuth;
 
 describe('get-replay tool', () => {
   let server: McpServer;
@@ -58,11 +56,14 @@ describe('get-replay tool', () => {
       })
     } as any;
 
-    registerGetReplayTool(server);
+    registerGetReplayTool(server, rollbarAuth);
   });
 
   afterEach(() => {
     vi.clearAllMocks();
+    // Drop any queued response a test didn't consume: tests no longer get a
+    // fresh api.js mock from vi.resetModules().
+    makeRollbarRequestMock.mockReset();
     mkdirMock.mockReset();
     writeFileMock.mockReset();
   });
@@ -91,7 +92,7 @@ describe('get-replay tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/environment/production/session/session-123/replay/replay-456',
       'get-replay',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
 
     const expectedResourceUri = buildReplayResourceUri(
@@ -166,7 +167,7 @@ describe('get-replay tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/environment/prod%20env/session/session%2F123/replay/replay%3A456',
       'get-replay',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
   });
 
@@ -220,13 +221,12 @@ describe('get-replay tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/environment/production/session/session-123/replay/replay-456',
       'get-replay',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
   });
 
   it('should inject project_id as a query param on the replay path in account mode', async () => {
-    const { resolveAuthContext } = await import('../../../src/config.js');
-    (resolveAuthContext as any).mockResolvedValueOnce({
+    vi.mocked(rollbarAuth.resolveAuthContext).mockResolvedValueOnce({
       token: 'acct-token',
       tokenType: 'account',
       projectId: 66,
@@ -244,37 +244,28 @@ describe('get-replay tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/environment/production/session/session-123/replay/replay-456?project_id=66',
       'get-replay',
-      'acct-token'
+      expect.objectContaining({ token: 'acct-token' })
     );
   });
 
-  it('should reject delivery=resource when multiple projects are configured', async () => {
-    vi.resetModules();
-    vi.doMock('../../../src/config.js', () => ({
-      HAS_ACCOUNT_TOKEN: false,
-      PROJECTS: [
+  it('returns a link that names the project when multiple projects are configured', async () => {
+    const localRollbarAuth = {
+      reachesAnyProject: false,
+      projects: [
         { name: 'backend', token: 'token-1', apiBase: 'https://api.rollbar.com/api/1' },
         { name: 'frontend', token: 'token-2', apiBase: 'https://api.rollbar.com/api/1' },
       ],
-      resolveProject: vi.fn(() => ({
-        name: 'backend',
-        token: 'token-1',
-        apiBase: 'https://api.rollbar.com/api/1',
-      })),
       resolveAuthContext: vi.fn(async () => ({
         token: 'token-1',
         tokenType: 'project',
         apiBase: 'https://api.rollbar.com/api/1',
       })),
       getAccountModeInfo: vi.fn(async () => ({ active: false })),
-      getUserAgent: (toolName: string) => `rollbar-mcp-server/test (tool: ${toolName})`,
-    }));
+      reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
+    } as unknown as RollbarAuth;
 
-    const { makeRollbarRequest } = await import('../../../src/utils/api.js');
-    const localMakeRollbarRequestMock = makeRollbarRequest as any;
-    localMakeRollbarRequestMock.mockResolvedValueOnce(mockSuccessfulReplayResponse);
+    makeRollbarRequestMock.mockResolvedValueOnce(mockSuccessfulReplayResponse);
 
-    const { registerGetReplayTool: register } = await import('../../../src/tools/get-replay.js');
     let localToolHandler: any;
     const localServer = {
       registerTool: vi.fn((_name, _config, handler) => {
@@ -282,7 +273,7 @@ describe('get-replay tool', () => {
       }),
     } as any;
 
-    register(localServer);
+    registerGetReplayTool(localServer, localRollbarAuth);
 
     await expect(
       localToolHandler({
@@ -292,21 +283,21 @@ describe('get-replay tool', () => {
         project: 'backend',
         delivery: 'resource',
       })
-    ).rejects.toThrow(
-      'delivery="resource" is not supported when multiple projects are configured'
-    );
+    ).resolves.toMatchObject({
+      content: [
+        expect.anything(),
+        expect.objectContaining({
+          type: 'resource_link',
+          uri: 'rollbar://replay/backend/production/session-123/replay-456',
+        }),
+      ],
+    });
   });
 
-  it('should reject delivery=resource in account-token-only mode when the account has multiple enabled projects', async () => {
-    vi.resetModules();
-    // PROJECTS is empty here — this is account-token-only mode. Before the
-    // fix, the guard checked PROJECTS.length > 1, which is always false in
-    // this mode regardless of how many real projects the account has, so
-    // this rejection never fired and a resource link that could never be
-    // read was returned instead.
-    vi.doMock('../../../src/config.js', () => ({
-      HAS_ACCOUNT_TOKEN: true,
-      PROJECTS: [],
+  it('returns a link that names the project in account-token-only mode when the account has multiple enabled projects', async () => {
+    const localRollbarAuth = {
+      reachesAnyProject: true,
+      projects: [],
       resolveAuthContext: vi.fn(async () => ({
         token: 'acct-token',
         tokenType: 'account',
@@ -315,14 +306,18 @@ describe('get-replay tool', () => {
       })),
       getAccountModeInfo: vi.fn(async () => ({
         active: true,
-        token: 'acct-token',
-        apiBase: 'https://api.rollbar.com/api/1',
+        access: {
+          token: 'acct-token',
+          tokenType: 'account',
+          apiBase: 'https://api.rollbar.com/api/1',
+        },
         enabledProjectCount: 2,
       })),
-      getUserAgent: (toolName: string) => `rollbar-mcp-server/test (tool: ${toolName})`,
-    }));
+      reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
+    } as unknown as RollbarAuth;
 
-    const { registerGetReplayTool: register } = await import('../../../src/tools/get-replay.js');
+    makeRollbarRequestMock.mockResolvedValueOnce(mockSuccessfulReplayResponse);
+
     let localToolHandler: any;
     const localServer = {
       registerTool: vi.fn((_name, _config, handler) => {
@@ -330,7 +325,7 @@ describe('get-replay tool', () => {
       }),
     } as any;
 
-    register(localServer);
+    registerGetReplayTool(localServer, localRollbarAuth);
 
     await expect(
       localToolHandler({
@@ -340,16 +335,114 @@ describe('get-replay tool', () => {
         project: 'SomeAccountProject',
         delivery: 'resource',
       })
+    ).resolves.toMatchObject({
+      content: [
+        expect.anything(),
+        expect.objectContaining({
+          uri: 'rollbar://replay/SomeAccountProject/production/session-123/replay-456',
+        }),
+      ],
+    });
+  });
+
+  it('rejects delivery=resource without a project when there are several, since its link could not be read', async () => {
+    // A hybrid config: the account token alone has one project, so
+    // resolveAuthContext(undefined) succeeds, but the explicit project tokens
+    // make three in all.
+    const localRollbarAuth = {
+      reachesAnyProject: true,
+      projects: [
+        { name: 'backend', token: 'token-1', apiBase: 'https://api.rollbar.com/api/1' },
+        { name: 'frontend', token: 'token-2', apiBase: 'https://api.rollbar.com/api/1' },
+      ],
+      resolveAuthContext: vi.fn(async () => ({
+        token: 'acct-token',
+        tokenType: 'account',
+        projectId: 1,
+        apiBase: 'https://api.rollbar.com/api/1',
+      })),
+      getAccountModeInfo: vi.fn(async () => ({
+        active: true,
+        access: {
+          token: 'acct-token',
+          tokenType: 'account',
+          apiBase: 'https://api.rollbar.com/api/1',
+        },
+        enabledProjectCount: 1,
+      })),
+      reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
+    } as unknown as RollbarAuth;
+
+    let localToolHandler: any;
+    const localServer = {
+      registerTool: vi.fn((_name, _config, handler) => {
+        localToolHandler = handler;
+      }),
+    } as any;
+
+    registerGetReplayTool(localServer, localRollbarAuth);
+
+    await expect(
+      localToolHandler({
+        environment: 'production',
+        sessionId: 'session-123',
+        replayId: 'replay-456',
+        delivery: 'resource',
+      })
+    ).rejects.toThrow('delivery="resource" needs the project parameter');
+    expect(makeRollbarRequestMock).not.toHaveBeenCalled();
+  });
+
+  it('asks for the project before resolving one, when an account has several projects and delivery=resource', async () => {
+    // As the real resolveAuthContext() fails with no project and several to
+    // choose from: its error must not be the one the caller sees.
+    const localRollbarAuth = {
+      reachesAnyProject: true,
+      projects: [],
+      resolveAuthContext: vi.fn(async () => {
+        throw new Error(
+          'Multiple projects available on this account token. Specify a project. Available: backend, frontend'
+        );
+      }),
+      getAccountModeInfo: vi.fn(async () => ({
+        active: true,
+        access: {
+          token: 'acct-token',
+          tokenType: 'account',
+          apiBase: 'https://api.rollbar.com/api/1',
+        },
+        enabledProjectCount: 2,
+      })),
+      reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
+    } as unknown as RollbarAuth;
+
+    let localToolHandler: any;
+    const localServer = {
+      registerTool: vi.fn((_name, _config, handler) => {
+        localToolHandler = handler;
+      }),
+    } as any;
+
+    registerGetReplayTool(localServer, localRollbarAuth);
+
+    await expect(
+      localToolHandler({
+        environment: 'production',
+        sessionId: 'session-123',
+        replayId: 'replay-456',
+        delivery: 'resource',
+      })
     ).rejects.toThrow(
-      'delivery="resource" is not supported when multiple projects are configured'
+      'delivery="resource" needs the project parameter here: there are several projects, and the replay link has to name one.'
     );
+    expect(localRollbarAuth.resolveAuthContext).not.toHaveBeenCalled();
+    expect(makeRollbarRequestMock).not.toHaveBeenCalled();
   });
 
   it('should allow delivery=resource in account-token mode when the account has exactly one enabled project', async () => {
-    vi.resetModules();
-    vi.doMock('../../../src/config.js', () => ({
-      HAS_ACCOUNT_TOKEN: true,
-      PROJECTS: [],
+    const localRollbarAuth = {
+      reachesAnyProject: true,
+      projects: [],
       resolveAuthContext: vi.fn(async () => ({
         token: 'acct-token',
         tokenType: 'account',
@@ -358,18 +451,18 @@ describe('get-replay tool', () => {
       })),
       getAccountModeInfo: vi.fn(async () => ({
         active: true,
-        token: 'acct-token',
-        apiBase: 'https://api.rollbar.com/api/1',
+        access: {
+          token: 'acct-token',
+          tokenType: 'account',
+          apiBase: 'https://api.rollbar.com/api/1',
+        },
         enabledProjectCount: 1,
       })),
-      getUserAgent: (toolName: string) => `rollbar-mcp-server/test (tool: ${toolName})`,
-    }));
+      reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
+    } as unknown as RollbarAuth;
 
-    const { makeRollbarRequest } = await import('../../../src/utils/api.js');
-    const localMakeRollbarRequestMock = makeRollbarRequest as any;
-    localMakeRollbarRequestMock.mockResolvedValueOnce(mockSuccessfulReplayResponse);
+    makeRollbarRequestMock.mockResolvedValueOnce(mockSuccessfulReplayResponse);
 
-    const { registerGetReplayTool: register } = await import('../../../src/tools/get-replay.js');
     let localToolHandler: any;
     const localServer = {
       registerTool: vi.fn((_name, _config, handler) => {
@@ -377,7 +470,7 @@ describe('get-replay tool', () => {
       }),
     } as any;
 
-    register(localServer);
+    registerGetReplayTool(localServer, localRollbarAuth);
 
     const result = await localToolHandler({
       environment: 'production',
@@ -390,32 +483,23 @@ describe('get-replay tool', () => {
   });
 
   it('should still allow delivery=file when multiple projects are configured', async () => {
-    vi.resetModules();
-    vi.doMock('../../../src/config.js', () => ({
-      HAS_ACCOUNT_TOKEN: false,
-      PROJECTS: [
+    const localRollbarAuth = {
+      reachesAnyProject: false,
+      projects: [
         { name: 'backend', token: 'token-1', apiBase: 'https://api.rollbar.com/api/1' },
         { name: 'frontend', token: 'token-2', apiBase: 'https://api.rollbar.com/api/1' },
       ],
-      resolveProject: vi.fn(() => ({
-        name: 'backend',
-        token: 'token-1',
-        apiBase: 'https://api.rollbar.com/api/1',
-      })),
       resolveAuthContext: vi.fn(async () => ({
         token: 'token-1',
         tokenType: 'project',
         apiBase: 'https://api.rollbar.com/api/1',
       })),
       getAccountModeInfo: vi.fn(async () => ({ active: false })),
-      getUserAgent: (toolName: string) => `rollbar-mcp-server/test (tool: ${toolName})`,
-    }));
+      reachesSeveralProjects: RollbarAuth.prototype.reachesSeveralProjects,
+    } as unknown as RollbarAuth;
 
-    const { makeRollbarRequest } = await import('../../../src/utils/api.js');
-    const localMakeRollbarRequestMock = makeRollbarRequest as any;
-    localMakeRollbarRequestMock.mockResolvedValueOnce(mockSuccessfulReplayResponse);
+    makeRollbarRequestMock.mockResolvedValueOnce(mockSuccessfulReplayResponse);
 
-    const { registerGetReplayTool: register } = await import('../../../src/tools/get-replay.js');
     let localToolHandler: any;
     const localServer = {
       registerTool: vi.fn((_name, _config, handler) => {
@@ -423,7 +507,7 @@ describe('get-replay tool', () => {
       }),
     } as any;
 
-    register(localServer);
+    registerGetReplayTool(localServer, localRollbarAuth);
 
     await localToolHandler({
       environment: 'production',

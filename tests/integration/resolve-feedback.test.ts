@@ -49,8 +49,9 @@ describe("Resolve feedback over MCP", () => {
 
   async function connect() {
     const { registerAllTools } = await import("../../src/tools/index.js");
+    const { loadLocalAuth } = await import("../helpers/local-auth.js");
     server = new McpServer({ name: "rollbar-test", version: "1.0.0" });
-    registerAllTools(server);
+    registerAllTools(server, (await loadLocalAuth()).auth);
     client = new Client({ name: "feedback-test", version: "1.0.0" });
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair();

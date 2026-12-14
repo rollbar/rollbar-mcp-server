@@ -1,4 +1,4 @@
-import { AuthContext } from "../config.js";
+import type { AuthContext } from "../auth.js";
 
 /**
  * Appends `project_id=<id>` as a single query param to `url`. No-op

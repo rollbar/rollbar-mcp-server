@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { loadLocalAuth } from "../helpers/local-auth.js";
 
 vi.mock("dotenv", () => ({
   default: {
@@ -40,18 +41,15 @@ describe("config", () => {
   });
 
   it("should have correct apiBase when using env token", async () => {
-    const { PROJECTS, resolveProject } = await import("../../src/config.js");
+    const { PROJECTS } = await loadLocalAuth();
     expect(PROJECTS).toHaveLength(1);
     expect(PROJECTS[0].apiBase).toBe("https://api.rollbar.com/api/1");
-    expect(resolveProject(undefined).apiBase).toBe(
-      "https://api.rollbar.com/api/1",
-    );
   });
 
   it("should allow overriding API base URL via environment variable", async () => {
     process.env.ROLLBAR_API_BASE = "https://rollbar-dev.example.com/api/1/";
     vi.resetModules();
-    const { PROJECTS } = await import("../../src/config.js");
+    const { PROJECTS } = await loadLocalAuth();
     expect(PROJECTS[0].apiBase).toBe("https://rollbar-dev.example.com/api/1");
   });
 
@@ -66,18 +64,18 @@ describe("config", () => {
     );
   });
 
-  it("should load token from environment and resolveProject returns it", async () => {
+  it("should load token from environment", async () => {
     process.env.ROLLBAR_ACCESS_TOKEN = "custom-token";
     vi.resetModules();
-    const { resolveProject } = await import("../../src/config.js");
-    expect(resolveProject(undefined).token).toBe("custom-token");
+    const { PROJECTS } = await loadLocalAuth();
+    expect(PROJECTS[0].token).toBe("custom-token");
   });
 
   it("should exit when neither config file nor env var is set", async () => {
     delete process.env.ROLLBAR_ACCESS_TOKEN;
     existsSyncMock.mockReturnValue(false);
 
-    await import("../../src/config.js");
+    await loadLocalAuth();
 
     expect(console.error).toHaveBeenCalledWith(
       expect.stringContaining("No Rollbar configuration found"),
@@ -89,7 +87,7 @@ describe("config", () => {
     process.env.ROLLBAR_API_BASE = "not-a-valid-url";
     vi.resetModules();
 
-    await import("../../src/config.js");
+    await loadLocalAuth();
 
     expect(console.error).toHaveBeenCalledWith(
       "Error: ROLLBAR_API_BASE must be a valid HTTP(S) URL when using ROLLBAR_ACCESS_TOKEN.",
@@ -101,7 +99,9 @@ describe("config", () => {
     const dotenv = await import("dotenv");
     vi.clearAllMocks();
 
-    await import("../../src/config.js");
+    // config.js doesn't load .env; the entry points import load-env.js,
+    // which does, before calling loadConfig().
+    await import("../../src/load-env.js");
 
     expect(dotenv.default.config).toHaveBeenCalled();
   });
@@ -123,7 +123,7 @@ describe("config", () => {
     );
     vi.resetModules();
 
-    const { PROJECTS } = await import("../../src/config.js");
+    const { PROJECTS } = await loadLocalAuth();
 
     expect(PROJECTS).toHaveLength(1);
     expect(PROJECTS[0].name).toBe("backend");
@@ -138,7 +138,7 @@ describe("config", () => {
     readFileSyncMock.mockReturnValue("{ invalid json");
     vi.resetModules();
 
-    await import("../../src/config.js");
+    await loadLocalAuth();
 
     expect(console.error).toHaveBeenCalledWith(
       expect.stringContaining('Invalid Rollbar config file "/custom/config.json"'),
@@ -162,7 +162,7 @@ describe("config", () => {
     );
     vi.resetModules();
 
-    const { PROJECTS } = await import("../../src/config.js");
+    const { PROJECTS } = await loadLocalAuth();
 
     expect(PROJECTS).toHaveLength(2);
     expect(PROJECTS[0]).toEqual({
@@ -185,7 +185,7 @@ describe("config", () => {
     readFileSyncMock.mockReturnValue(JSON.stringify({ token: "tok_single" }));
     vi.resetModules();
 
-    const { PROJECTS } = await import("../../src/config.js");
+    const { PROJECTS } = await loadLocalAuth();
 
     expect(PROJECTS).toHaveLength(1);
     expect(PROJECTS[0].name).toBe("default");
@@ -213,7 +213,7 @@ describe("config", () => {
     );
     vi.resetModules();
 
-    const { PROJECTS } = await import("../../src/config.js");
+    const { PROJECTS } = await loadLocalAuth();
 
     expect(PROJECTS).toHaveLength(1);
     expect(PROJECTS[0]).toEqual({
@@ -241,7 +241,7 @@ describe("config", () => {
     );
     vi.resetModules();
 
-    await import("../../src/config.js");
+    await loadLocalAuth();
 
     expect(console.error).toHaveBeenCalledWith(
       expect.stringContaining("Invalid Rollbar config file"),
@@ -254,7 +254,7 @@ describe("config", () => {
     readFileSyncMock.mockReturnValue(JSON.stringify({ projects: "not-an-array" }));
     vi.resetModules();
 
-    await import("../../src/config.js");
+    await loadLocalAuth();
 
     expect(console.error).toHaveBeenCalledWith(
       expect.stringContaining("Invalid Rollbar config file"),
@@ -270,7 +270,7 @@ describe("config", () => {
     readFileSyncMock.mockReturnValue("{ invalid json");
     vi.resetModules();
 
-    await import("../../src/config.js");
+    await loadLocalAuth();
 
     expect(console.error).toHaveBeenCalledWith(
       expect.stringContaining("Invalid Rollbar config file"),
@@ -289,7 +289,7 @@ describe("config", () => {
     );
     vi.resetModules();
 
-    await import("../../src/config.js");
+    await loadLocalAuth();
 
     expect(console.error).toHaveBeenCalledWith(
       expect.stringContaining("Invalid Rollbar config file"),
@@ -300,21 +300,30 @@ describe("config", () => {
   it("falls back to ROLLBAR_ACCESS_TOKEN when no config file is present", async () => {
     existsSyncMock.mockReturnValue(false);
 
-    const { PROJECTS, resolveProject } = await import("../../src/config.js");
+    const { PROJECTS } = await loadLocalAuth();
 
     expect(PROJECTS).toHaveLength(1);
     expect(PROJECTS[0].name).toBe("default");
-    expect(resolveProject(undefined).token).toBe("test-token");
+    expect(PROJECTS[0].token).toBe("test-token");
   });
 
-  it("resolveProject(undefined) returns the only project when PROJECTS.length === 1", async () => {
-    const { resolveProject } = await import("../../src/config.js");
-    const project = resolveProject(undefined);
-    expect(project.name).toBe("default");
-    expect(project.token).toBe("test-token");
+  it("resolveAuthContext(undefined) uses the only configured project", async () => {
+    delete process.env.ROLLBAR_ACCESS_TOKEN;
+    existsSyncMock.mockImplementation((p: string) =>
+      p.endsWith(".rollbar-mcp.json"),
+    );
+    readFileSyncMock.mockReturnValue(JSON.stringify({ token: "file-token" }));
+    vi.resetModules();
+
+    const { resolveAuthContext } = await loadLocalAuth();
+
+    await expect(resolveAuthContext(undefined)).resolves.toMatchObject({
+      token: "file-token",
+      tokenType: "project",
+    });
   });
 
-  it("resolveProject('backend') returns the correct project by name", async () => {
+  it("resolveAuthContext('backend') returns the correct project by name", async () => {
     delete process.env.ROLLBAR_ACCESS_TOKEN;
     existsSyncMock.mockImplementation((p: string) =>
       p.endsWith(".rollbar-mcp.json"),
@@ -329,13 +338,13 @@ describe("config", () => {
     );
     vi.resetModules();
 
-    const { resolveProject } = await import("../../src/config.js");
+    const { resolveAuthContext } = await loadLocalAuth();
 
-    expect(resolveProject("backend").token).toBe("tok_backend");
-    expect(resolveProject("frontend").token).toBe("tok_frontend");
+    expect((await resolveAuthContext("backend")).token).toBe("tok_backend");
+    expect((await resolveAuthContext("frontend")).token).toBe("tok_frontend");
   });
 
-  it("resolveProject(undefined) throws when PROJECTS.length > 1", async () => {
+  it("resolveAuthContext(undefined) throws when PROJECTS.length > 1", async () => {
     delete process.env.ROLLBAR_ACCESS_TOKEN;
     existsSyncMock.mockImplementation((p: string) =>
       p.endsWith(".rollbar-mcp.json"),
@@ -350,15 +359,17 @@ describe("config", () => {
     );
     vi.resetModules();
 
-    const { resolveProject } = await import("../../src/config.js");
+    const { resolveAuthContext } = await loadLocalAuth();
 
-    expect(() => resolveProject(undefined)).toThrow(
+    await expect(resolveAuthContext(undefined)).rejects.toThrow(
       /Multiple projects configured. Specify a project name/,
     );
-    expect(() => resolveProject(undefined)).toThrow(/backend.*frontend/);
+    await expect(resolveAuthContext(undefined)).rejects.toThrow(
+      /backend.*frontend/,
+    );
   });
 
-  it("resolveProject('nonexistent') throws with list of valid names", async () => {
+  it("resolveAuthContext('nonexistent') throws with list of valid names", async () => {
     delete process.env.ROLLBAR_ACCESS_TOKEN;
     existsSyncMock.mockImplementation((p: string) =>
       p.endsWith(".rollbar-mcp.json"),
@@ -373,9 +384,13 @@ describe("config", () => {
     );
     vi.resetModules();
 
-    const { resolveProject } = await import("../../src/config.js");
+    const { resolveAuthContext } = await loadLocalAuth();
 
-    expect(() => resolveProject("nonexistent")).toThrow(/Unknown project/);
-    expect(() => resolveProject("nonexistent")).toThrow(/backend.*frontend/);
+    await expect(resolveAuthContext("nonexistent")).rejects.toThrow(
+      /Unknown project/,
+    );
+    await expect(resolveAuthContext("nonexistent")).rejects.toThrow(
+      /backend.*frontend/,
+    );
   });
 });

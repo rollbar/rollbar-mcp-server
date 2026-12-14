@@ -35,6 +35,10 @@ export class LoginRequiredError extends Error {
   }
 }
 
+function notLoggedIn(): never {
+  throw new LoginRequiredError("Not logged in to Rollbar.");
+}
+
 export interface AccessTokenSourceOptions {
   fetchFn?: FetchLike;
   now?: () => number;
@@ -65,9 +69,35 @@ export class AccessTokenSource {
     if (this.isUsable(stored, rejected)) {
       return stored.accessToken;
     }
+    return (await this.refreshHoldingLock(rejected)) ?? notLoggedIn();
+  }
+
+  /**
+   * Like get(), but null when nobody is logged in, so a caller that goes on
+   * without a login reads the file only once. Also null when the login is
+   * removed while this waits to refresh it.
+   */
+  async getIfLoggedIn(): Promise<string | null> {
+    const stored = await this.readIfAny();
+    if (stored === null) {
+      return null;
+    }
+    if (this.isUsable(stored, undefined)) {
+      return stored.accessToken;
+    }
+    return this.refreshHoldingLock(undefined);
+  }
+
+  /** Null when another process logged out while this one waited. */
+  private refreshHoldingLock(
+    rejected: string | undefined,
+  ): Promise<string | null> {
     return this.store.withLock(async (signal) => {
       // Another process may have refreshed while this one waited.
-      const current = await this.read();
+      const current = await this.readIfAny();
+      if (current === null) {
+        return null;
+      }
       if (this.isUsable(current, rejected)) {
         return current.accessToken;
       }
@@ -82,19 +112,18 @@ export class AccessTokenSource {
     );
   }
 
-  private async read(): Promise<StoredLogin> {
-    let login: StoredLogin | null;
+  private async readIfAny(): Promise<StoredLogin | null> {
     try {
-      login = await this.store.read();
+      return await this.store.read();
     } catch (error) {
       throw new LoginRequiredError(
         error instanceof Error ? error.message : String(error),
       );
     }
-    if (!login) {
-      throw new LoginRequiredError("Not logged in to Rollbar.");
-    }
-    return login;
+  }
+
+  private async read(): Promise<StoredLogin> {
+    return (await this.readIfAny()) ?? notLoggedIn();
   }
 
   /**
