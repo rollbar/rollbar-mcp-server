@@ -370,11 +370,14 @@ export class RollbarAuth {
    *      configuredAccountAccess()) — resolves `project` (name or numeric
    *      id) against the projects cache.
    *   c. Otherwise the configured project tokens, by name.
+   *
+   * A blank `project` counts as none: it can't name a project.
    */
   async resolveAuthContext(
-    project: string | undefined,
+    requested: string | undefined,
     options: { requireUserToken?: boolean } = {},
   ): Promise<AuthContext> {
+    const project = requested || undefined;
     const oauth = await this.oauthAccess();
     if (oauth) {
       const projectId = await this.resolveAccountProjectId(
@@ -468,8 +471,10 @@ export class RollbarAuth {
   async resolveProjectScope(
     project: string | string[] | undefined,
   ): Promise<ProjectScope> {
-    const requested =
+    const single =
       Array.isArray(project) && project.length === 1 ? project[0] : project;
+    // A blank project counts as none, as in resolveAuthContext().
+    const requested = single || undefined;
 
     if (typeof requested === "string") {
       const { projectId, ...access } = await this.resolveAuthContext(requested);

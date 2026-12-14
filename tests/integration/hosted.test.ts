@@ -323,6 +323,29 @@ describe.each(eras)(
         );
       });
 
+      it("links a project token's replay when the project is left blank", async () => {
+        api.mockResolvedValueOnce(json({ err: 0, result: { events: [] } }));
+        const mcp = await connect(authInfo("proj-token", "project", ["read"]));
+
+        const result = await mcp.callTool({
+          name: "get-replay",
+          arguments: {
+            environment: "production",
+            sessionId: "s1",
+            replayId: "r1",
+            project: "",
+          },
+        });
+
+        expect(result.isError).toBeFalsy();
+        expect(result.content).toContainEqual(
+          expect.objectContaining({ uri: "rollbar://replay/production/s1/r1" }),
+        );
+        expect(apiCalls.map((call) => call.url)).toEqual([
+          `${apiBase}/environment/production/session/s1/replay/r1`,
+        ]);
+      });
+
       it("tells the caller what its token needs, without local setup advice", async () => {
         api.mockResolvedValueOnce(json({ err: 1, message: "Forbidden" }, 403));
         const mcp = await connect(authInfo("acct-token", "account", ["read"]));

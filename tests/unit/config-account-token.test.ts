@@ -483,4 +483,67 @@ describe("config — account access token support", () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });
+
+  describe("a blank project", () => {
+    it("uses the only configured project token", async () => {
+      existsSyncMock.mockImplementation((p: string) =>
+        p.endsWith(".rollbar-mcp.json"),
+      );
+      readFileSyncMock.mockReturnValue(
+        JSON.stringify({ projects: [{ name: "backend", token: "tok_1" }] }),
+      );
+
+      const { resolveAuthContext } = await loadLocalAuth();
+      const ctx = await resolveAuthContext("");
+
+      expect(ctx.tokenType).toBe("project");
+      expect(ctx.token).toBe("tok_1");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("uses an account token's only project", async () => {
+      existsSyncMock.mockImplementation((p: string) =>
+        p.endsWith(".rollbar-mcp.json"),
+      );
+      readFileSyncMock.mockReturnValue(
+        JSON.stringify({ accountToken: "acct-token" }),
+      );
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({
+          err: 0,
+          result: [{ id: 42, name: "OnlyProject", status: "enabled" }],
+        }),
+      );
+
+      const { resolveAuthContext } = await loadLocalAuth();
+      const ctx = await resolveAuthContext("");
+
+      expect(ctx.projectId).toBe(42);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("queries every project an account token reads, where a project can be left out", async () => {
+      existsSyncMock.mockImplementation((p: string) =>
+        p.endsWith(".rollbar-mcp.json"),
+      );
+      readFileSyncMock.mockReturnValue(
+        JSON.stringify({ accountToken: "acct-token" }),
+      );
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({
+          err: 0,
+          result: [
+            { id: 42, name: "web", status: "enabled" },
+            { id: 43, name: "api", status: "enabled" },
+          ],
+        }),
+      );
+
+      const { resolveProjectScope } = await loadLocalAuth();
+      const scope = await resolveProjectScope("");
+
+      expect(scope.token).toBe("acct-token");
+      expect(scope.projectIds).toBeUndefined();
+    });
+  });
 });
