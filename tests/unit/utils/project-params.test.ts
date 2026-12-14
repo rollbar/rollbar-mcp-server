@@ -103,7 +103,7 @@ describe("buildProjectsParam", () => {
     expect(schema.safeParse(["backend", "frontend"]).success).toBe(true);
   });
 
-  it("requires a project, naming the configured ones, when only project tokens are configured", () => {
+  it("names the configured projects, and says one is required without a login, when only project tokens are configured", () => {
     const schema = buildProjectsParam({
       projects: [
         { name: "backend", token: "t1", apiBase: "base" },
@@ -113,11 +113,12 @@ describe("buildProjectsParam", () => {
     });
 
     expect(schema.safeParse("backend").success).toBe(true);
-    expect(schema.safeParse(undefined).success).toBe(false);
     expect(schema.description).toContain("One of: backend, frontend.");
-    // A list is for a login made after the connection opened, and
-    // resolveProjectScope() refuses it while there's none.
+    expect(schema.description).toContain("Required unless logged in");
+    // A list, or no project, is for a login made after the connection
+    // opened, and resolveProjectScope() refuses both while there's none.
     expect(schema.safeParse(["acme-web", "acme-api"]).success).toBe(true);
+    expect(schema.safeParse(undefined).success).toBe(true);
     expect(schema.safeParse([]).success).toBe(false);
   });
 });

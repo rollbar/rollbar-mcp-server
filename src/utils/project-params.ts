@@ -49,14 +49,17 @@ export function buildProjectParam({
 export function buildProjectsParam(source: ProjectSource) {
   const projects = z.union([z.string(), z.array(z.string()).min(1)]);
   if (source.projects.length > 1 && !source.reachesAnyProject) {
-    // Project tokens only: each reaches just its own project, so the caller
-    // must still pick one. A list is accepted all the same, as a name is in
-    // buildProjectParam(), for a login made after the connection opened:
-    // resolveProjectScope() refuses one while there's no login.
+    // Project tokens only: each reaches just its own project, so one must be
+    // named while there's no login. A list, or no project, is accepted all
+    // the same, as any name is in buildProjectParam(), for a login made after
+    // the connection opened. Without one, resolveProjectScope() refuses both
+    // and names the projects.
     const names = source.projects.map((p) => p.name).join(", ");
-    return projects.describe(
-      `Project name. One of: ${names}. While logged in to Rollbar, the project's Rollbar name or id, or a list of them.`,
-    );
+    return projects
+      .optional()
+      .describe(
+        `Project name. One of: ${names}. Required unless logged in to Rollbar. While logged in, the project's Rollbar name or id, or a list of them; omit for every project.`,
+      );
   }
   return projects
     .optional()

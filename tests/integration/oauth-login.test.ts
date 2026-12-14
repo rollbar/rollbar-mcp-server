@@ -316,6 +316,62 @@ describe("a stored login over MCP", () => {
     }
   });
 
+  it("queries every project with get-metrics when none is named, once someone logs in while the server runs", async () => {
+    useTwoProjectTokens();
+    await connect();
+    const getMetrics = async () => {
+      const result = await client.callTool({
+        name: "get-metrics",
+        arguments: { table: "occurrences" },
+      });
+      const text = result.content.find((entry) => entry.type === "text")?.text;
+      return { isError: result.isError, text: text as string };
+    };
+
+    // Each project token reaches only its own project.
+    const refused = await getMetrics();
+
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain(
+      "Multiple projects configured. Specify a project name. Available: frontend, backend",
+    );
+    expect(api).not.toHaveBeenCalled();
+
+    await store.write(stored);
+    api
+      .mockResolvedValueOnce(
+        jsonResponse({
+          err: 0,
+          result: [
+            { id: 7, name: "acme-web", status: "enabled" },
+            { id: 8, name: "acme-api", status: "enabled" },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          err: 0,
+          result: { timepoints: [{ timestamp: 0, metrics_rows: [] }] },
+        }),
+      );
+    const result = await getMetrics();
+
+    expect(result.isError).toBeFalsy();
+    expect(api.mock.calls.map(([url]) => url)).toEqual([
+      `${loginApiBase}/projects`,
+      `${loginApiBase}/metrics/occurrences`,
+    ]);
+    const metricsBody = JSON.parse(
+      (api.mock.calls[1] as FetchArgs)[1]?.body as string,
+    );
+    expect(metricsBody.filters ?? []).not.toContainEqual(
+      expect.objectContaining({ field: "project_id" }),
+    );
+    for (const call of api.mock.calls) {
+      expect(headersOf(call).Authorization).toBe("Bearer access-1");
+    }
+  });
+
   it("uses the configured token when nobody is logged in", async () => {
     api
       .mockResolvedValueOnce(jsonResponse({ err: 1 }, 403))
