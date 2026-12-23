@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LocalLogin } from "../../src/local-auth.js";
 
-vi.mock("dotenv", () => ({ default: { config: vi.fn() } }));
 // No config file anywhere.
 vi.mock("node:fs", () => ({
   existsSync: () => false,
@@ -39,7 +38,7 @@ describe("loadLocalCredentials", () => {
     await loadLocalCredentials(fakeLogin(async () => false));
 
     expect(console.error).toHaveBeenCalledWith(
-      'Error: No Rollbar configuration found. Run "npx -y @rollbar/mcp-server login" to log in, or set ROLLBAR_USER_ACCESS_TOKEN, ROLLBAR_ACCESS_TOKEN or ROLLBAR_ACCOUNT_ACCESS_TOKEN, or create .rollbar-mcp.json (in cwd or home), or set ROLLBAR_CONFIG_FILE.',
+      'Error: No Rollbar configuration found. Run "npx -y @rollbar/mcp-server login" to log in, or set ROLLBAR_USER_ACCESS_TOKEN, ROLLBAR_ACCESS_TOKEN or ROLLBAR_ACCOUNT_ACCESS_TOKEN, or create ~/.rollbar-mcp.json, or set ROLLBAR_CONFIG_FILE.',
     );
     expect(process.exit).toHaveBeenCalledWith(1);
   });

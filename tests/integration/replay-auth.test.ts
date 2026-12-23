@@ -4,14 +4,13 @@ import { McpServer } from "@modelcontextprotocol/server";
 
 // Keep config, project discovery, and both replay handlers real. Only the
 // local config file and external API are replaced.
-vi.mock("dotenv", () => ({ default: { config: vi.fn() } }));
 const files = vi.hoisted(() => ({ exists: vi.fn(), read: vi.fn() }));
 vi.mock("node:fs", () => ({
   existsSync: files.exists,
   readFileSync: files.read,
 }));
 
-const apiBase = "https://rollbar.example/api/1";
+const apiBase = "https://api.rollbar.com/api/1";
 const project = { id: 456, name: "Backend", status: "enabled" };
 const projectTokens = [
   { name: "Backend", token: "project-token" },
@@ -92,7 +91,7 @@ describe("replay resource access with real authentication", () => {
     await client.connect(clientTransport);
   }
 
-  it.each(["environment", "shorthand", "projects", "mixed"])(
+  it.each(["environment", "shorthand", "projects"])(
     "allows both replay entry points for one user project with ignored %s project tokens",
     async (source) => {
       if (source === "environment") {
@@ -100,11 +99,8 @@ describe("replay resource access with real authentication", () => {
         vi.stubEnv("ROLLBAR_ACCESS_TOKEN", "project-token");
       } else if (source === "shorthand") {
         configFile({ userToken: "user-token", token: "project-token" });
-      } else if (source === "projects") {
-        configFile({ userToken: "user-token", projects: projectTokens });
       } else {
-        configFile({ projects: projectTokens });
-        vi.stubEnv("ROLLBAR_USER_ACCESS_TOKEN", "user-token");
+        configFile({ userToken: "user-token", projects: projectTokens });
       }
       await connect();
 

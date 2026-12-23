@@ -1,12 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { loadLocalAuth } from "../helpers/local-auth.js";
 
-vi.mock("dotenv", () => ({
-  default: {
-    config: vi.fn(),
-  },
-}));
-
 const existsSyncMock = vi.fn();
 const readFileSyncMock = vi.fn();
 vi.mock("node:fs", () => ({

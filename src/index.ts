@@ -5,7 +5,6 @@
 // exits when no token is configured, which is exactly when someone runs
 // `login`.
 
-import "./load-env.js";
 import "./utils/proxy.js";
 import { isOAuthCommand, runOAuthCommand } from "./oauth/commands.js";
 

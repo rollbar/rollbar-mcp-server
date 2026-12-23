@@ -3,7 +3,6 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { McpServer } from "@modelcontextprotocol/server";
 
 // Use the public MCP boundary, substituting only configuration files and HTTP.
-vi.mock("dotenv", () => ({ default: { config: vi.fn() } }));
 const files = vi.hoisted(() => ({ exists: vi.fn(), read: vi.fn() }));
 vi.mock("node:fs", () => ({
   existsSync: files.exists,
@@ -207,7 +206,7 @@ describe("agent task discovery over MCP", () => {
     files.read.mockReturnValue(
       JSON.stringify({
         userToken: "file-personal-token",
-        apiBase: "http://local-api.invalid/api/1/",
+        apiBase: "https://api-staging.rollbardev.com/api/1/",
         projects: [
           { name: "one", token: "project-one" },
           { name: "two", token: "project-two" },
@@ -219,7 +218,7 @@ describe("agent task discovery over MCP", () => {
     expect((await call()).isError).toBeFalsy();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toBe(
-      "http://local-api.invalid/api/1/agent_tasks?project_slug=example-project&item_counter=27024",
+      "https://api-staging.rollbardev.com/api/1/agent_tasks?project_slug=example-project&item_counter=27024",
     );
     expect(fetchMock.mock.calls[0][1].headers["X-Rollbar-Access-Token"]).toBe(
       "file-personal-token",
