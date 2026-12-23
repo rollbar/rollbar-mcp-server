@@ -343,4 +343,70 @@ describe("configuration diagnostics", () => {
     );
     expect(fetch).not.toHaveBeenCalled();
   });
+
+  describe("settings the selected source replaces", () => {
+    const environment = {
+      ROLLBAR_USER_ACCESS_TOKEN: "env-user-secret",
+      ROLLBAR_ACCOUNT_ACCESS_TOKEN: "env-account-secret",
+      ROLLBAR_ACCESS_TOKEN: "env-project-secret",
+      ROLLBAR_API_BASE: "https://custom.example/api/1",
+    };
+
+    it("names the environment variables an explicit file replaces, never their values", async () => {
+      useFile({ token: "file-secret" });
+      for (const [name, value] of Object.entries(environment)) {
+        vi.stubEnv(name, value);
+      }
+
+      await loadLocalAuth();
+
+      expect(process.exit).not.toHaveBeenCalled();
+      expect(vi.mocked(console.error).mock.calls).toEqual([
+        [
+          'Warning: using Rollbar config file "/test/config.json" and ignoring ROLLBAR_USER_ACCESS_TOKEN, ROLLBAR_ACCOUNT_ACCESS_TOKEN, ROLLBAR_ACCESS_TOKEN, ROLLBAR_API_BASE from the environment.',
+        ],
+      ]);
+    });
+
+    it("names an API base the home file replaces", async () => {
+      useFile({ userToken: "file-secret" }, "home");
+      vi.stubEnv("ROLLBAR_API_BASE", environment.ROLLBAR_API_BASE);
+
+      await loadLocalAuth();
+
+      const location = path.join(homedir(), ".rollbar-mcp.json");
+      expect(vi.mocked(console.error).mock.calls).toEqual([
+        [
+          `Warning: using Rollbar config file "${location}" and ignoring ROLLBAR_API_BASE from the environment.`,
+        ],
+      ]);
+    });
+
+    it("names the home file that environment tokens replace", async () => {
+      useFile({ userToken: "file-secret" }, "home");
+      vi.stubEnv("ROLLBAR_USER_ACCESS_TOKEN", "env-user-secret");
+
+      await loadLocalAuth();
+
+      const location = path.join(homedir(), ".rollbar-mcp.json");
+      expect(vi.mocked(console.error).mock.calls).toEqual([
+        [
+          `Warning: using Rollbar tokens from the environment and ignoring config file "${location}".`,
+        ],
+      ]);
+      expect(files.read).not.toHaveBeenCalled();
+    });
+
+    it.each(["explicit", "home"] as const)(
+      "prints nothing when the %s file replaces no settings",
+      async (source) => {
+        useFile({ userToken: "file-secret" }, source);
+        for (const name of Object.keys(environment)) vi.stubEnv(name, "  ");
+
+        await loadLocalAuth();
+
+        expect(console.error).not.toHaveBeenCalled();
+      },
+    );
+  });
 });

@@ -225,6 +225,23 @@ function resolveConfigFilePath(value: string): string {
   );
 }
 
+// Says which environment settings a config file replaces, so a setting that has
+// no effect isn't a silent surprise. Names only, never values. On stderr, since
+// stdout carries the MCP protocol.
+function warnIgnoredEnvironment(filePath: string): void {
+  const ignored = [
+    "ROLLBAR_USER_ACCESS_TOKEN",
+    "ROLLBAR_ACCOUNT_ACCESS_TOKEN",
+    "ROLLBAR_ACCESS_TOKEN",
+    "ROLLBAR_API_BASE",
+  ].filter((name) => process.env[name]?.trim());
+  if (ignored.length > 0) {
+    console.error(
+      `Warning: using Rollbar config file "${filePath}" and ignoring ${ignored.join(", ")} from the environment.`,
+    );
+  }
+}
+
 /**
  * The configured tokens, from the first of: ROLLBAR_CONFIG_FILE, the
  * ROLLBAR_*_TOKEN environment variables, and ~/.rollbar-mcp.json. The first
@@ -241,6 +258,7 @@ export function loadConfig(): Credentials | null {
       const loaded = loadProjectsFromFile(resolved);
       if (loaded) {
         const accountCredentials = resolveAccountCredentials(loaded);
+        warnIgnoredEnvironment(resolved);
         return {
           projects: loaded.projects,
           ...accountCredentials,
@@ -280,6 +298,12 @@ export function loadConfig(): Credentials | null {
       );
     }
 
+    if (existsSync(homePath)) {
+      console.error(
+        `Warning: using Rollbar tokens from the environment and ignoring config file "${homePath}".`,
+      );
+    }
+
     // If only an account token is present (no project token), synthesize an
     // empty project list — RollbarAuth then resolves projects with the
     // account token.
@@ -307,6 +331,7 @@ export function loadConfig(): Credentials | null {
     const fromHome = loadProjectsFromFile(homePath);
     if (fromHome) {
       const accountCredentials = resolveAccountCredentials(fromHome);
+      warnIgnoredEnvironment(homePath);
       return {
         projects: fromHome.projects,
         ...accountCredentials,
