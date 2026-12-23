@@ -1,33 +1,28 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer } from '@modelcontextprotocol/server';
 import { registerGetDeploymentsTool } from '../../../src/tools/get-deployments.js';
+import type { RollbarAuth } from '../../../src/auth.js';
 import { mockSuccessfulDeployResponse, mockErrorResponse } from '../../fixtures/rollbar-responses.js';
 
 vi.mock('../../../src/utils/api.js', () => ({
   makeRollbarRequest: vi.fn()
 }));
 
-vi.mock('../../../src/config.js', () => ({
-  HAS_ACCOUNT_TOKEN: false,
-  PROJECTS: [
+const rollbarAuth = {
+  reachesAnyProject: false,
+  projects: [
     {
       name: 'default',
       token: 'test-token',
       apiBase: 'https://api.rollbar.com/api/1',
     },
   ],
-  resolveProject: vi.fn(() => ({
-    name: 'default',
-    token: 'test-token',
-    apiBase: 'https://api.rollbar.com/api/1',
-  })),
   resolveAuthContext: vi.fn(async () => ({
     token: 'test-token',
     tokenType: 'project',
     apiBase: 'https://api.rollbar.com/api/1',
   })),
-  getUserAgent: (toolName: string) => `rollbar-mcp-server/test (tool: ${toolName})`,
-}));
+} as unknown as RollbarAuth;
 
 describe('get-deployments tool', () => {
   let server: McpServer;
@@ -40,12 +35,12 @@ describe('get-deployments tool', () => {
     makeRollbarRequestMock = makeRollbarRequest as any;
     
     server = {
-      tool: vi.fn((name, description, schema, handler) => {
+      registerTool: vi.fn((name, config, handler) => {
         toolHandler = handler;
       })
     } as any;
     
-    registerGetDeploymentsTool(server);
+    registerGetDeploymentsTool(server, rollbarAuth);
   });
 
   afterEach(() => {
@@ -53,12 +48,16 @@ describe('get-deployments tool', () => {
   });
 
   it('should register the tool with correct parameters', () => {
-    expect(server.tool).toHaveBeenCalledWith(
+    expect(server.registerTool).toHaveBeenCalledWith(
       'get-deployments',
-      'Get deployments data from Rollbar',
       expect.objectContaining({
-        limit: expect.any(Object),
-        project: expect.any(Object),
+        description: 'Get deployments data from Rollbar',
+        inputSchema: expect.objectContaining({
+          shape: expect.objectContaining({
+            limit: expect.any(Object),
+            project: expect.any(Object),
+          }),
+        }),
       }),
       expect.any(Function)
     );
@@ -72,7 +71,7 @@ describe('get-deployments tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/deploys?limit=10',
       'get-deployments',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
     expect(result.content[0].type).toBe('text');
     const parsed = JSON.parse(result.content[0].text);
@@ -100,7 +99,7 @@ describe('get-deployments tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/deploys?limit=20',
       'get-deployments',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
   });
 
@@ -118,8 +117,8 @@ describe('get-deployments tool', () => {
   });
 
   it('should validate limit parameter with Zod schema', () => {
-    const schemaCall = (server.tool as any).mock.calls[0];
-    const schema = schemaCall[2];
+    const schemaCall = (server.registerTool as any).mock.calls[0];
+    const schema = schemaCall[1].inputSchema.shape;
     
     expect(() => schema.limit.parse(10)).not.toThrow();
     expect(() => schema.limit.parse(0)).not.toThrow();
@@ -137,7 +136,7 @@ describe('get-deployments tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/deploys?limit=10',
       'get-deployments',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
     const parsed = JSON.parse(result.content[0].text);
     expect(parsed.environment).toBe('production');
@@ -162,8 +161,7 @@ describe('get-deployments tool', () => {
   });
 
   it('should inject project_id as a query param in account mode', async () => {
-    const { resolveAuthContext } = await import('../../../src/config.js');
-    (resolveAuthContext as any).mockResolvedValueOnce({
+    vi.mocked(rollbarAuth.resolveAuthContext).mockResolvedValueOnce({
       token: 'acct-token',
       tokenType: 'account',
       projectId: 55,
@@ -176,7 +174,7 @@ describe('get-deployments tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/deploys?limit=10&project_id=55',
       'get-deployments',
-      'acct-token'
+      expect.objectContaining({ token: 'acct-token' })
     );
   });
 });

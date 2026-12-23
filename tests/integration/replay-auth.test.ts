@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { McpServer } from "@modelcontextprotocol/server";
 
 // Keep config, project discovery, and both replay handlers real. Only the
 // local config file and external API are replaced.
@@ -81,9 +79,11 @@ describe("replay resource access with real authentication", () => {
       await import("../../src/tools/get-replay.js");
     const { registerAllResources } =
       await import("../../src/resources/index.js");
+    const { loadLocalAuth } = await import("../helpers/local-auth.js");
+    const { auth } = await loadLocalAuth();
     server = new McpServer({ name: "rollbar-test", version: "1.0.0" });
-    registerGetReplayTool(server);
-    registerAllResources(server);
+    registerGetReplayTool(server, auth);
+    registerAllResources(server, auth);
     client = new Client({ name: "replay-test", version: "1.0.0" });
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair();
@@ -110,9 +110,7 @@ describe("replay resource access with real authentication", () => {
         uri,
         text: JSON.stringify(replay),
       });
-      const result = CallToolResultSchema.parse(
-        await client.callTool({ name: "get-replay", arguments: replayArgs }),
-      );
+      const result = await client.callTool({ name: "get-replay", arguments: replayArgs });
       expect(result.isError).toBeFalsy();
       expect(result.content).toContainEqual(
         expect.objectContaining({ type: "resource_link", uri }),
@@ -131,44 +129,40 @@ describe("replay resource access with real authentication", () => {
     },
   );
 
-  it.each(["user", "account", "project-file"])(
-    "rejects both replay entry points when %s mode can actually reach multiple projects",
+  it.each(["user", "account"])(
+    "names the project in the link when %s mode can actually reach multiple projects",
     async (mode) => {
       if (mode === "user") {
         configFile({ userToken: "user-token", projects: projectTokens });
         visibleProjects.push({ id: 789, name: "Other", status: "enabled" });
-      } else if (mode === "account") {
-        configFile({ accountToken: "account-token", projects: projectTokens });
       } else {
-        configFile({ projects: projectTokens });
-        vi.stubEnv("ROLLBAR_USER_ACCESS_TOKEN", "ignored-env-user");
+        configFile({ accountToken: "account-token", projects: projectTokens });
       }
       await connect();
 
+      // A link without a project can't say which one it's from.
       await expect(client.readResource({ uri })).rejects.toThrow(
-        "Direct replay resource access is not supported when multiple projects are configured",
+        "This replay link doesn't name a project, and there are several",
       );
-      const result = CallToolResultSchema.parse(
-        await client.callTool({
-          name: "get-replay",
-          arguments: {
-            ...replayArgs,
-            project: mode === "project-file" ? "Backend" : "456",
-          },
-        }),
-      );
-      expect(result.isError).toBe(true);
+      const result = await client.callTool({
+        name: "get-replay",
+        arguments: { ...replayArgs, project: "456" },
+      });
+      expect(result.isError).toBeFalsy();
+      const projectUri = "rollbar://replay/456/production/session/replay";
       expect(result.content).toContainEqual(
-        expect.objectContaining({
-          type: "text",
-          text: expect.stringContaining(
-            'delivery="resource" is not supported when multiple projects are configured',
-          ),
-        }),
+        expect.objectContaining({ type: "resource_link", uri: projectUri }),
       );
-      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(
-        mode === "project-file" ? [] : [`${apiBase}/projects`],
-      );
+      const resource = await client.readResource({ uri: projectUri });
+      expect(resource.contents[0]).toMatchObject({
+        uri: projectUri,
+        text: JSON.stringify(replay),
+      });
+      // The read is served from what the tool cached.
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+        `${apiBase}/projects`,
+        `${replayUrl}?project_id=456`,
+      ]);
     },
   );
 });

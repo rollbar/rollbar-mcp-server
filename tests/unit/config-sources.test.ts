@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { homedir } from "node:os";
 import path from "node:path";
+import { loadLocalAuth } from "../helpers/local-auth.js";
 
 const files = vi.hoisted(() => ({ exists: vi.fn(), read: vi.fn() }));
 vi.mock("node:fs", () => ({
@@ -56,8 +57,8 @@ describe("configuration source selection", () => {
         apiBase: "https://other.example/api/1",
       }),
     );
-    const config = await import("../../src/config.js");
-    expect(config.resolveUserAuthContext()).toEqual({
+    const config = await loadLocalAuth();
+    expect(await config.resolveUserAuthContext()).toEqual({
       token: "env-user-fixture",
       tokenType: "user",
       apiBase: defaultApi,
@@ -77,14 +78,14 @@ describe("configuration source selection", () => {
       vi.stubEnv("ROLLBAR_ACCOUNT_ACCESS_TOKEN", "env-account-fixture");
       vi.stubEnv("ROLLBAR_ACCESS_TOKEN", "env-project-fixture");
       vi.stubEnv("ROLLBAR_API_BASE", "https://custom.example/api/1");
-      const config = await import("../../src/config.js");
+      const config = await loadLocalAuth();
       expect(process.exit).not.toHaveBeenCalled();
       expect(await config.resolveAuthContext(undefined)).toEqual({
         token: "file-fixture",
         tokenType: "project",
         apiBase: defaultApi,
       });
-      expect(config.HAS_ACCOUNT_TOKEN).toBe(false);
+      expect(config.REACHES_ANY_PROJECT).toBe(false);
       expect(fetch).not.toHaveBeenCalled();
     },
   );
@@ -96,14 +97,14 @@ describe("configuration source selection", () => {
     files.read.mockReturnValue(
       JSON.stringify({ userToken: "selected-fixture" }),
     );
-    const config = await import("../../src/config.js");
-    expect(config.resolveUserAuthContext().token).toBe("selected-fixture");
+    const config = await loadLocalAuth();
+    expect((await config.resolveUserAuthContext()).token).toBe("selected-fixture");
   });
 
   it("does not fall back when an explicitly selected file is absent", async () => {
     vi.stubEnv("ROLLBAR_CONFIG_FILE", "/missing/config.json");
     vi.stubEnv("ROLLBAR_USER_ACCESS_TOKEN", "env-user-fixture");
-    await import("../../src/config.js");
+    await loadLocalAuth();
     expect(process.exit).toHaveBeenCalledWith(1);
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -122,7 +123,7 @@ describe("configuration source selection", () => {
       files.exists.mockReturnValue(true);
       files.read.mockReturnValue(JSON.stringify({ userToken: "repo-user" }));
 
-      await import("../../src/config.js");
+      await loadLocalAuth();
 
       expect(process.exit).toHaveBeenCalledWith(1);
       expect(console.error).toHaveBeenCalledWith(
@@ -144,9 +145,9 @@ describe("API endpoint policy", () => {
   ])("accepts an explicit environment endpoint: %s", async (apiBase) => {
     vi.stubEnv("ROLLBAR_USER_ACCESS_TOKEN", "env-user-fixture");
     vi.stubEnv("ROLLBAR_API_BASE", apiBase);
-    const config = await import("../../src/config.js");
+    const config = await loadLocalAuth();
     expect(process.exit).not.toHaveBeenCalled();
-    expect(config.resolveUserAuthContext().apiBase).toBe(apiBase);
+    expect((await config.resolveUserAuthContext()).apiBase).toBe(apiBase);
   });
 
   it.each([
@@ -159,7 +160,7 @@ describe("API endpoint policy", () => {
   ])("rejects an invalid environment endpoint: %s", async (apiBase) => {
     vi.stubEnv("ROLLBAR_USER_ACCESS_TOKEN", "env-user-fixture");
     vi.stubEnv("ROLLBAR_API_BASE", apiBase);
-    await import("../../src/config.js");
+    await loadLocalAuth();
     expect(process.exit).toHaveBeenCalledWith(1);
     expect(fetch).not.toHaveBeenCalled();
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(
@@ -176,7 +177,7 @@ describe("API endpoint policy", () => {
     "enforces file endpoint policy for every config shape: %j",
     async (config) => {
       useFile({ ...config, apiBase: "https://custom.example/api/1" });
-      await import("../../src/config.js");
+      await loadLocalAuth();
       expect(process.exit).toHaveBeenCalledWith(1);
       expect(fetch).not.toHaveBeenCalled();
     },
@@ -198,7 +199,7 @@ describe("API endpoint policy", () => {
     "http://192.168.1.1/api/1",
   ])("rejects file endpoint: %s", async (apiBase) => {
     useFile({ userToken: "file-fixture", apiBase });
-    await import("../../src/config.js");
+    await loadLocalAuth();
     expect(process.exit).toHaveBeenCalledWith(1);
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -223,10 +224,10 @@ describe("API endpoint policy", () => {
             vi.stubEnv("ROLLBAR_API_BASE", defaultApi);
           }
 
-          const config = await import("../../src/config.js");
+          const config = await loadLocalAuth();
 
           expect(process.exit).not.toHaveBeenCalled();
-          expect(config.resolveUserAuthContext()).toEqual({
+          expect(await config.resolveUserAuthContext()).toEqual({
             token: "file-user",
             tokenType: "user",
             apiBase,
@@ -254,7 +255,7 @@ describe("API endpoint policy", () => {
         }),
       ),
     );
-    const config = await import("../../src/config.js");
+    const config = await loadLocalAuth();
 
     expect(process.exit).not.toHaveBeenCalled();
     expect(await config.resolveAuthContext("Backend")).toEqual({
@@ -286,8 +287,8 @@ describe("API endpoint policy", () => {
       userToken: "file-fixture",
       apiBase: "https://api.rollbar.com/api/1/",
     });
-    const config = await import("../../src/config.js");
-    expect(config.resolveUserAuthContext()).toEqual({
+    const config = await loadLocalAuth();
+    expect(await config.resolveUserAuthContext()).toEqual({
       token: "file-fixture",
       tokenType: "user",
       apiBase: defaultApi,
@@ -314,7 +315,7 @@ describe("configuration diagnostics", () => {
         apiBase: "https://username:password@custom.example/api/1",
       });
 
-      await import("../../src/config.js");
+      await loadLocalAuth();
 
       expect(process.exit).toHaveBeenCalledWith(1);
       const message = vi.mocked(console.error).mock.calls.flat().join(" ");
@@ -331,7 +332,7 @@ describe("configuration diagnostics", () => {
   it("identifies an invalid project field rather than rejecting the whole config shape", async () => {
     useFile({ projects: [{ name: "Backend", token: 123 }] });
 
-    await import("../../src/config.js");
+    await loadLocalAuth();
 
     expect(process.exit).toHaveBeenCalledWith(1);
     expect(console.error).toHaveBeenCalledWith(

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadLocalAuth } from "../helpers/local-auth.js";
 
 const files = vi.hoisted(() => ({ exists: vi.fn(), read: vi.fn() }));
 vi.mock("node:fs", () => ({
@@ -50,8 +51,7 @@ describe("connected-user authentication", () => {
   it("uses an explicit user environment token for project discovery and auth context", async () => {
     vi.stubEnv("ROLLBAR_USER_ACCESS_TOKEN", " user-secret ");
     vi.stubEnv("ROLLBAR_API_BASE", "https://rollbar.example/api/1/");
-    const { resolveAuthContext, getAccountModeInfo } =
-      await import("../../src/config.js");
+    const { resolveAuthContext, getAccountModeInfo } = await loadLocalAuth();
     expect(
       await resolveAuthContext("Backend", { requireUserToken: true }),
     ).toEqual({
@@ -62,7 +62,7 @@ describe("connected-user authentication", () => {
     });
     expect(await getAccountModeInfo()).toMatchObject({
       active: true,
-      token: "user-secret",
+      access: { token: "user-secret" },
       enabledProjectCount: 1,
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -82,13 +82,13 @@ describe("connected-user authentication", () => {
     "loads user-token config and uses that identity even for explicitly configured projects: %j",
     async (config) => {
       configFile(config);
-      const { resolveAuthContext, HAS_ACCOUNT_TOKEN } =
-        await import("../../src/config.js");
+      const { auth, resolveAuthContext, REACHES_ANY_PROJECT } =
+        await loadLocalAuth();
       const { buildProjectParam } =
         await import("../../src/utils/project-params.js");
       expect(process.exit).not.toHaveBeenCalled();
-      expect(HAS_ACCOUNT_TOKEN).toBe(true);
-      expect(buildProjectParam().parse("12")).toBe("12");
+      expect(REACHES_ANY_PROJECT).toBe(true);
+      expect(buildProjectParam(auth).parse("12")).toBe("12");
       expect(await resolveAuthContext("Backend")).toMatchObject({
         token: "file-user",
         tokenType: "user",
@@ -108,7 +108,7 @@ describe("connected-user authentication", () => {
       if (location === "explicit") vi.stubEnv("ROLLBAR_CONFIG_FILE", path);
       files.exists.mockImplementation((name: string) => name === path);
       files.read.mockReturnValue(JSON.stringify({ userToken: "file-user" }));
-      const { resolveAuthContext } = await import("../../src/config.js");
+      const { resolveAuthContext } = await loadLocalAuth();
       expect(await resolveAuthContext(undefined)).toMatchObject({
         token: "file-user",
         tokenType: "user",
@@ -120,7 +120,7 @@ describe("connected-user authentication", () => {
   it("keeps a selected project-token config independent of environment user tokens", async () => {
     configFile({ projects: [{ name: "Backend", token: "project-secret" }] });
     vi.stubEnv("ROLLBAR_USER_ACCESS_TOKEN", "env-user");
-    const { resolveAuthContext } = await import("../../src/config.js");
+    const { resolveAuthContext } = await loadLocalAuth();
     expect(await resolveAuthContext("Backend")).toMatchObject({
       token: "project-secret",
       tokenType: "project",
@@ -130,7 +130,7 @@ describe("connected-user authentication", () => {
   it("prefers the file's user token over the same-type environment token", async () => {
     configFile({ userToken: "file-user" });
     vi.stubEnv("ROLLBAR_USER_ACCESS_TOKEN", "env-user");
-    const { resolveAuthContext } = await import("../../src/config.js");
+    const { resolveAuthContext } = await loadLocalAuth();
     expect(await resolveAuthContext(undefined)).toMatchObject({
       token: "file-user",
     });
@@ -148,7 +148,7 @@ describe("connected-user authentication", () => {
           userToken: "user-secret",
         });
       }
-      await import("../../src/config.js");
+      await loadLocalAuth();
       expect(process.exit).toHaveBeenCalledWith(1);
       expect(console.error).toHaveBeenCalledWith(
         expect.stringContaining("Configure exactly one"),
@@ -172,7 +172,7 @@ describe("connected-user authentication", () => {
         ),
       ),
     );
-    const { resolveAuthContext } = await import("../../src/config.js");
+    const { resolveAuthContext } = await loadLocalAuth();
     expect((await resolveAuthContext(undefined)).tokenType).toBe("account");
     fetchMock.mockClear();
     await expect(

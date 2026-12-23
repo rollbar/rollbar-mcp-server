@@ -1,32 +1,37 @@
 import { z } from "zod";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { resolveAuthContext } from "../config.js";
+import { McpServer } from "@modelcontextprotocol/server";
+import type { RollbarAuth } from "../auth.js";
 import { makeRollbarRequest } from "../utils/api.js";
 import { buildProjectParam } from "../utils/project-params.js";
 import { injectProjectIdQueryParam } from "../utils/params.js";
 import { RollbarApiResponse, RollbarDeployResponse } from "../types/index.js";
 
-export function registerGetDeploymentsTool(server: McpServer) {
-  server.tool(
+export function registerGetDeploymentsTool(
+  server: McpServer,
+  rollbarAuth: RollbarAuth,
+) {
+  return server.registerTool(
     "get-deployments",
-    "Get deployments data from Rollbar",
     {
-      limit: z
-        .number()
-        .int()
-        .describe("Number of Rollbar deployments to retrieve"),
-      project: buildProjectParam(),
+      description: "Get deployments data from Rollbar",
+      inputSchema: z.object({
+        limit: z
+          .number()
+          .int()
+          .describe("Number of Rollbar deployments to retrieve"),
+        project: buildProjectParam(rollbarAuth),
+      }),
     },
     async ({ limit, project }) => {
-      const auth = await resolveAuthContext(project);
-      const { token, apiBase } = auth;
+      const auth = await rollbarAuth.resolveAuthContext(project);
+      const { apiBase } = auth;
       const deploysUrl = injectProjectIdQueryParam(
         `${apiBase}/deploys?limit=${limit}`,
         auth,
       );
       const deploysResponse = await makeRollbarRequest<
         RollbarApiResponse<RollbarDeployResponse>
-      >(deploysUrl, "get-deployments", token);
+      >(deploysUrl, "get-deployments", auth);
 
       if (deploysResponse.err !== 0) {
         const errorMessage =

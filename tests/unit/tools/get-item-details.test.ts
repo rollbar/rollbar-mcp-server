@@ -1,33 +1,28 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer } from '@modelcontextprotocol/server';
 import { registerGetItemDetailsTool } from '../../../src/tools/get-item-details.js';
+import type { RollbarAuth } from '../../../src/auth.js';
 import { mockSuccessfulItemResponse, mockSuccessfulOccurrenceResponse, mockErrorResponse } from '../../fixtures/rollbar-responses.js';
 
 vi.mock('../../../src/utils/api.js', () => ({
   makeRollbarRequest: vi.fn()
 }));
 
-vi.mock('../../../src/config.js', () => ({
-  HAS_ACCOUNT_TOKEN: false,
-  PROJECTS: [
+const rollbarAuth = {
+  reachesAnyProject: false,
+  projects: [
     {
       name: 'default',
       token: 'test-token',
       apiBase: 'https://api.rollbar.com/api/1',
     },
   ],
-  resolveProject: vi.fn(() => ({
-    name: 'default',
-    token: 'test-token',
-    apiBase: 'https://api.rollbar.com/api/1',
-  })),
   resolveAuthContext: vi.fn(async () => ({
     token: 'test-token',
     tokenType: 'project',
     apiBase: 'https://api.rollbar.com/api/1',
   })),
-  getUserAgent: (toolName: string) => `rollbar-mcp-server/test (tool: ${toolName})`,
-}));
+} as unknown as RollbarAuth;
 
 vi.mock('../../../src/utils/truncation.js', () => ({
   truncateOccurrence: vi.fn((occurrence, maxTokens) => {
@@ -59,12 +54,12 @@ describe('get-item-details tool', () => {
     makeRollbarRequestMock = makeRollbarRequest as any;
     
     server = {
-      tool: vi.fn((name, description, schema, handler) => {
+      registerTool: vi.fn((name, config, handler) => {
         toolHandler = handler;
       })
     } as any;
     
-    registerGetItemDetailsTool(server);
+    registerGetItemDetailsTool(server, rollbarAuth);
   });
 
   afterEach(() => {
@@ -72,13 +67,17 @@ describe('get-item-details tool', () => {
   });
 
   it('should register the tool with correct parameters', () => {
-    expect(server.tool).toHaveBeenCalledWith(
+    expect(server.registerTool).toHaveBeenCalledWith(
       'get-item-details',
-      'Get item details for a Rollbar item',
       expect.objectContaining({
-        counter: expect.any(Object),
-        max_tokens: expect.any(Object),
-        project: expect.any(Object),
+        description: 'Get item details for a Rollbar item',
+        inputSchema: expect.objectContaining({
+          shape: expect.objectContaining({
+            counter: expect.any(Object),
+            max_tokens: expect.any(Object),
+            project: expect.any(Object),
+          }),
+        }),
       }),
       expect.any(Function)
     );
@@ -94,12 +93,12 @@ describe('get-item-details tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/item?counter=42',
       'get-item-details',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/instance/999',
       'get-item-details',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
     
     const responseData = JSON.parse(result.content[0].text);
@@ -181,8 +180,8 @@ describe('get-item-details tool', () => {
   });
 
   it('should validate counter parameter with Zod schema', () => {
-    const schemaCall = (server.tool as any).mock.calls[0];
-    const schema = schemaCall[2];
+    const schemaCall = (server.registerTool as any).mock.calls[0];
+    const schema = schemaCall[1].inputSchema.shape;
     
     expect(() => schema.counter.parse(42)).not.toThrow();
     expect(() => schema.counter.parse(0)).not.toThrow();
@@ -313,15 +312,14 @@ describe('get-item-details tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/item?counter=42',
       'get-item-details',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
     const responseData = JSON.parse(result.content[0].text);
     expect(responseData).toHaveProperty('counter', 42);
   });
 
   it('should inject project_id as a query param when resolveAuthContext returns account mode', async () => {
-    const { resolveAuthContext } = await import('../../../src/config.js');
-    (resolveAuthContext as any).mockResolvedValueOnce({
+    vi.mocked(rollbarAuth.resolveAuthContext).mockResolvedValueOnce({
       token: 'acct-token',
       tokenType: 'account',
       projectId: 77,
@@ -337,12 +335,12 @@ describe('get-item-details tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/item?counter=42&project_id=77',
       'get-item-details',
-      'acct-token'
+      expect.objectContaining({ token: 'acct-token' })
     );
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/instance/999?project_id=77',
       'get-item-details',
-      'acct-token'
+      expect.objectContaining({ token: 'acct-token' })
     );
   });
 
@@ -356,13 +354,13 @@ describe('get-item-details tool', () => {
     expect(makeRollbarRequestMock).toHaveBeenCalledWith(
       'https://api.rollbar.com/api/1/item?counter=42',
       'get-item-details',
-      'test-token'
+      expect.objectContaining({ token: 'test-token' })
     );
   });
 
   it('should validate max_tokens parameter with Zod schema', () => {
-    const schemaCall = (server.tool as any).mock.calls[0];
-    const schema = schemaCall[2];
+    const schemaCall = (server.registerTool as any).mock.calls[0];
+    const schema = schemaCall[1].inputSchema.shape;
     
     expect(() => schema.max_tokens.parse(25000)).not.toThrow();
     expect(() => schema.max_tokens.parse(1000)).not.toThrow();

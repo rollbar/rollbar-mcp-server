@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { resolveAuthContext } from "../config.js";
+import { McpServer } from "@modelcontextprotocol/server";
+import type { RollbarAuth } from "../auth.js";
 import { makeRollbarRequest } from "../utils/api.js";
 import { buildProjectParam } from "../utils/project-params.js";
 import { injectProjectIdQueryParam } from "../utils/params.js";
@@ -11,25 +11,30 @@ import {
 } from "../types/index.js";
 import { truncateOccurrence } from "../utils/truncation.js";
 
-export function registerGetItemDetailsTool(server: McpServer) {
-  server.tool(
+export function registerGetItemDetailsTool(
+  server: McpServer,
+  rollbarAuth: RollbarAuth,
+) {
+  return server.registerTool(
     "get-item-details",
-    "Get item details for a Rollbar item",
     {
-      counter: z.number().int().describe("Rollbar item counter"),
-      max_tokens: z
-        .number()
-        .int()
-        .optional()
-        .default(20000)
-        .describe(
-          "Maximum tokens for occurrence data in response (default: 20000). Occurrence response will be truncated if it exceeds this limit.",
-        ),
-      project: buildProjectParam(),
+      description: "Get item details for a Rollbar item",
+      inputSchema: z.object({
+        counter: z.number().int().describe("Rollbar item counter"),
+        max_tokens: z
+          .number()
+          .int()
+          .optional()
+          .default(20000)
+          .describe(
+            "Maximum tokens for occurrence data in response (default: 20000). Occurrence response will be truncated if it exceeds this limit.",
+          ),
+        project: buildProjectParam(rollbarAuth),
+      }),
     },
     async ({ counter, max_tokens, project }) => {
-      const auth = await resolveAuthContext(project);
-      const { token, apiBase } = auth;
+      const auth = await rollbarAuth.resolveAuthContext(project);
+      const { apiBase } = auth;
       const item = await getItemByCounter(counter, auth, "get-item-details");
 
       const occurrenceUrl = injectProjectIdQueryParam(
@@ -38,7 +43,7 @@ export function registerGetItemDetailsTool(server: McpServer) {
       );
       const occurrenceResponse = await makeRollbarRequest<
         RollbarApiResponse<RollbarOccurrenceResponse>
-      >(occurrenceUrl, "get-item-details", token);
+      >(occurrenceUrl, "get-item-details", auth);
 
       if (occurrenceResponse.err !== 0) {
         // We got the item but failed to get occurrence. Return just the item data.

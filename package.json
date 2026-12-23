@@ -1,18 +1,27 @@
 {
   "name": "@rollbar/mcp-server",
-  "version": "0.7.0",
+  "version": "0.10.0",
   "description": "Model Context Protocol server for Rollbar",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/rollbar/rollbar-mcp-server.git"
   },
   "main": "build/index.js",
+  "exports": {
+    ".": "./build/index.js",
+    "./hosted": {
+      "types": "./build/hosted.d.ts",
+      "default": "./build/hosted.js"
+    },
+    "./package.json": "./package.json"
+  },
   "type": "module",
   "bin": {
     "rollbar-mcp-server": "build/index.js"
   },
   "scripts": {
     "build": "tsc && chmod 755 build/index.js",
+    "prepack": "npm run build",
     "lint": "npx eslint src --ext .ts,.tsx",
     "lint:fix": "npx eslint src --ext .ts,.tsx --fix",
     "format": "prettier --check src",
@@ -46,7 +55,9 @@
     "zod": "$zod"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.1",
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "proper-lockfile": "^4.1.2",
     "rollbar": "^3.0.0-alpha.6",
     "undici": "^7.30.1",
     "zod": "^4.6.6"
@@ -55,13 +66,14 @@
     "@eslint/js": "^9.39.5",
     "@modelcontextprotocol/inspector": "0.16.6",
     "@types/node": "^24.13.3",
+    "@types/proper-lockfile": "^4.1.4",
     "@vitest/coverage-v8": "^4.1.12",
     "eslint": "^9.39.5",
     "eslint-config-prettier": "^10.1.2",
     "eslint-plugin-prettier": "^5.5.6",
     "prettier": "^3.9.6",
     "typescript": "^5.8.3",
-    "typescript-eslint": "^8.68.0",
+    "typescript-eslint": "^8.76.0",
     "vitest": "^4.1.12"
   }
 }

@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { resolveAuthContext } from "../config.js";
+import type { McpServer } from "@modelcontextprotocol/server";
+import type { RollbarAuth } from "../auth.js";
 import {
   ITEM_EVENT_TYPES,
   type RollbarApiResponse,
@@ -16,15 +16,18 @@ import { injectProjectIdQueryParam } from "../utils/params.js";
 import { buildProjectParam } from "../utils/project-params.js";
 import { getRollbarResult } from "../utils/response.js";
 
-export function registerListItemEventsTool(server: McpServer) {
-  server.registerTool(
+export function registerListItemEventsTool(
+  server: McpServer,
+  rollbarAuth: RollbarAuth,
+) {
+  return server.registerTool(
     "list-item-events",
     {
       description:
         "List an item's history, oldest first, including system events. Requires read scope and project view permission. Omit type for all available event types. Resolve notes are in item_status_history.comment, not item_comment. This lists history, not error occurrences.",
-      inputSchema: {
+      inputSchema: z.object({
         ...itemSelectorParams,
-        project: buildProjectParam(),
+        project: buildProjectParam(rollbarAuth),
         type: z
           .array(z.enum(ITEM_EVENT_TYPES))
           .min(1)
@@ -48,12 +51,12 @@ export function registerListItemEventsTool(server: McpServer) {
           .describe(
             "Events per page (default 20, max 5000). Lower this for smaller responses; events are never dropped or truncated.",
           ),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     async ({ item_id, counter, project, type, page, limit }) => {
       const selector = parseItemSelector({ item_id, counter });
-      const auth = await resolveAuthContext(project);
+      const auth = await rollbarAuth.resolveAuthContext(project);
       const id = await resolveItemId(selector, auth, "list-item-events");
       const params = new URLSearchParams({
         page: String(page),
@@ -66,7 +69,7 @@ export function registerListItemEventsTool(server: McpServer) {
       );
       const response = await makeRollbarRequest<
         RollbarApiResponse<RollbarListItemEventsResponse>
-      >(url, "list-item-events", auth.token);
+      >(url, "list-item-events", auth);
       const result = getRollbarResult(response, "events");
       if (!Array.isArray(result.events)) {
         throw new Error("Invalid Rollbar API response: missing events array");

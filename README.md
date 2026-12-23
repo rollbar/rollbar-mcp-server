@@ -18,9 +18,11 @@ To read item history, post comments as yourself, or start, check and refine RCA 
 
 Use **read** scope for reads, or **read and write** to post comments. The MCP resolves your project through `GET /projects` (read scope), then posts with write scope. Your Rollbar user also needs **view** permission to read history and **comment** permission to post in that project. Project tokens and ordinary account tokens cannot post comments.
 
-`start-rca` and `start-resolve` require **write** scope and the user's **collab** permission on the relevant projects. They use occurrence/session IDs directly and do not call `GET /projects`, so they also work with a write-only user token and accounts with multiple projects. Project tokens and ordinary account-wide tokens cannot start these tasks.
+`start-rca` and `start-resolve` require **write** scope, the user's **collab** permission on the relevant projects, and AI features enabled for the account. They send the supplied identifiers directly without calling `GET /projects`, so they also work with a write-only user token and accounts with multiple projects. Project tokens and ordinary account-wide tokens cannot start these tasks.
 
 `get-agent-task-status` requires **read** scope and the user's **view** permission on the account and every project in the run. It uses the session ID directly without project discovery. Project tokens and ordinary account-wide tokens cannot read these runs. Configure a personal token with **read and write** scope to both start runs and check their results.
+
+`list-agent-tasks` also requires a personal token with **read** scope and AI features enabled. Supply the project slug and item counter from the item URL. The user must be able to view that project; only runs whose associated projects are all visible to the user are returned.
 
 `send-resolve-feedback` requires **write** scope, **collab** permission on every project in the Resolve run, and AI features enabled for the account. It uses the existing run ID without project discovery. Use a personal token with **read and write** scope to submit feedback and then check progress.
 
@@ -228,7 +230,7 @@ Both tools preserve backend errors. Common failures are invalid arguments (400/4
 
 `get-replay(environment, sessionId, replayId, delivery?, project?)`: Fetch a session replay's metadata and payload for a specific session, so you can see what a user actually did leading up to an error.
 
-By default (`delivery="file"`), the replay JSON is written to a temp file on disk and the tool returns the file path. This works everywhere, but the file sticks around until you clean it up yourself. Set `delivery="resource"` instead to get back a `rollbar://` link that MCP-aware clients can read directly, with no file left behind, but this only works when the server only ever talks to a single project (either single-project-token mode, or account-token mode with exactly one project). If you're set up for multiple projects, stick with `delivery="file"` and pass `project` explicitly.
+By default (`delivery="file"`), the replay JSON is written to a temp file on disk and the tool returns the file path. This works everywhere, but the file sticks around until you clean it up yourself. Set `delivery="resource"` instead to get back a `rollbar://` link that MCP-aware clients can read directly, with no file left behind. If you're set up for multiple projects, pass `project`: the link then names the project, so it can be read. A link without a project can only be read while the server talks to a single project.
 
 Optional `project` when multiple projects are configured or in account-token mode. Example prompt: `Fetch the replay 789 from session abc in staging`.
 
@@ -238,13 +240,32 @@ This needs write access: a project token with `write` scope, or an account/user 
 
 #### Start RCA and Resolve
 
-`start-rca(source_occurrence_id, continue_with_resolve?)`: Start an asynchronous root cause analysis through `POST /agent_tasks/rca`. `source_occurrence_id` must be an **occurrence ID**, not an item ID or counter, and must be supplied as a **string**. Pass decimal or hexadecimal IDs unchanged; converting them to JavaScript numbers can lose precision. `continue_with_resolve` defaults to `false`; set it to `true` to request Resolve after RCA.
+`start-rca`: Start an asynchronous root cause analysis through `POST /agent_tasks/rca` using exactly one of these forms:
+
+- `project_slug` and `item_counter`: The project slug and positive integer item number visible in the item URL. Rollbar selects the item's **latest occurrence at kickoff**.
+- `source_occurrence_id`: An **occurrence ID** supplied as a **string**, not an item ID or counter. Pass decimal or hexadecimal IDs unchanged; converting them to JavaScript numbers can lose precision.
+
+Do not mix these forms or supply only one of the item fields. Both forms accept optional `continue_with_resolve`, which defaults to `false`; set it to `true` to request Resolve after RCA. The token's user needs **collab** access to the source project and any correlated projects, and the account must have **AI features enabled**.
 
 Example `start-rca` arguments:
 
 ```json
-{ "source_occurrence_id": "123456", "continue_with_resolve": false }
+{ "project_slug": "example-project", "item_counter": 27024, "continue_with_resolve": false }
 ```
+
+Or, for a specific occurrence:
+
+```json
+{ "source_occurrence_id": "123456789", "continue_with_resolve": false }
+```
+
+The updated RCA endpoint returns the selected occurrence, including when started by item:
+
+```json
+{ "task_session_id": "<new RCA session ID>", "source_occurrence_id": "123456789" }
+```
+
+For compatibility with older API deployments, occurrence-ID starts also accept a response containing only `task_session_id`. Item-based starts require the selected `source_occurrence_id` in the response.
 
 `start-resolve(rca_task_session_id, initial_instructions?)`: Start Resolve through `POST /agent_tasks/resolve` using the session ID of a suitable **completed RCA run in the same account**. Optional `initial_instructions` extends the normal Resolve work, accepts up to **4,000 Unicode characters**, and is sent unchanged, including whitespace. An empty string is allowed.
 
@@ -257,13 +278,41 @@ Example `start-resolve` arguments, after that RCA run has completed:
 }
 ```
 
-Both tools return JSON text containing `{ "task_session_id": "<new task session ID>" }`. This confirms that a task started; it does not return the analysis or wait for completion. Neither tool takes a `project` argument: the backend derives the projects from the occurrence or RCA session and checks the connected user's permissions.
+Both tools return JSON text containing `task_session_id`; `start-rca` also preserves `source_occurrence_id` when returned by the API. Use `task_session_id` with `get-agent-task-status`. A successful start does not return the analysis or wait for completion. Neither tool takes the general `project` argument: RCA accepts `project_slug` with `item_counter` or an occurrence ID, while Resolve uses the RCA session. The backend resolves these identifiers and checks the connected user's permissions.
 
-Starting tasks consumes credits. Both tools are non-idempotent writes and do not retry failures automatically. If a response is lost, check the task state in Rollbar before retrying. Backend error messages are preserved, including authentication/permissions (401/403), invalid input (400), unavailable RCA runs (404), active-task conflicts (409), and service validation such as insufficient credits (422).
+Starting tasks consumes credits. Both tools are non-idempotent writes and do not retry failures automatically. If a response is lost, check the task state in Rollbar before retrying. Backend error messages are preserved, including invalid or mixed identifiers (400), authentication/permissions or disabled AI features (401/403), unknown projects/items or unavailable RCA runs (404), active-task conflicts (409), and items without a usable occurrence or other service validation failures (422).
+
+#### Find RCA and Resolve runs for an item
+
+`list-agent-tasks(project_slug, item_counter, limit?, offset?)`: Read runs through `GET /agent_tasks` using the project slug and item number visible in the item URL. Both identifiers are required; `item_counter` is an integer from 1 to 4,294,967,295, not the global item ID. This is a read-only, idempotent tool with no general `project` argument or project discovery request.
+
+Example arguments:
+
+```json
+{ "project_slug": "example-project", "item_counter": 27024 }
+```
+
+The result is JSON text such as:
+
+```json
+{
+  "tasks": [
+    { "task_session_id": "8f4c2a...", "agent_type": "resolve", "status": "finished", "date_created": 1794910000 },
+    { "task_session_id": "7d3b1e...", "agent_type": "rca", "status": "finished", "date_created": 1794909000 }
+  ],
+  "next_offset": null
+}
+```
+
+Runs are ordered newest first; `date_created` is a Unix timestamp in **seconds**. Expired runs are omitted. A valid item with no visible runs returns an empty `tasks` array. Use any returned `task_session_id` with `get-agent-task-status`, or a **Resolve** run's ID with `send-resolve-feedback` (which requires write scope and collab access).
+
+Each call reads one page. Optional `limit` is 1–100 (default 50) and `offset` is 0–4,294,967,295 (default 0). Supply the response's `next_offset` as `offset` to continue; stop when it is `null` or absent. Permission filtering can produce a short or **empty page with a non-null `next_offset`**, so the length of `tasks` does not determine whether more pages exist. All additional result fields are preserved.
+
+The account needs AI features enabled, and the personal read token's user must be able to view the item's project and every project associated with a returned run. Invalid identifiers or pagination produce **400**, access or feature denial **403**, and an unknown project or item in the token's account **404**. Backend errors are reported as tool errors.
 
 #### Check RCA and Resolve status
 
-`get-agent-task-status(task_session_id)`: Read an RCA or Resolve run through `GET /agent_tasks/{task_session_id}`. Supply the session ID returned by `start-rca` or `start-resolve`, as a nonblank string. This is a read-only, idempotent tool with no `project` argument. It makes one request per call; call it again later to poll for completion.
+`get-agent-task-status(task_session_id)`: Read an RCA or Resolve run through `GET /agent_tasks/{task_session_id}`. Supply the session ID returned by `start-rca`, `start-resolve` or `list-agent-tasks`, as a nonblank string. This is a read-only, idempotent tool with no `project` argument. It makes one request per call; call it again later to poll for completion.
 
 Example arguments:
 

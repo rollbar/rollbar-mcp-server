@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { McpServer } from "@modelcontextprotocol/server";
 import { ITEM_EVENT_TYPES } from "../../src/types/index.js";
 
 // Exercise the real MCP schemas, handlers, auth, and HTTP client. Only the
@@ -69,8 +67,9 @@ describe("item history tools over MCP", () => {
 
   async function connect() {
     const { registerAllTools } = await import("../../src/tools/index.js");
+    const { loadLocalAuth } = await import("../helpers/local-auth.js");
     server = new McpServer({ name: "rollbar-test", version: "1.0.0" });
-    registerAllTools(server);
+    registerAllTools(server, (await loadLocalAuth()).auth);
     client = new Client({ name: "history-test", version: "1.0.0" });
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair();
@@ -79,9 +78,7 @@ describe("item history tools over MCP", () => {
   }
 
   async function call(name: string, args: Record<string, unknown>) {
-    const result = CallToolResultSchema.parse(
-      await client.callTool({ name, arguments: args }),
-    );
+    const result = await client.callTool({ name, arguments: args });
     const text = result.content.find((entry) => entry.type === "text")?.text;
     expect(typeof text).toBe("string");
     return { isError: result.isError, text: text as string };

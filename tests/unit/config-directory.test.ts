@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { loadLocalAuth } from "../helpers/local-auth.js";
 
 const fixtures = vi.hoisted(() => ({
   home: "",
@@ -84,9 +85,9 @@ describe("working-directory configuration", () => {
       );
       vi.stubEnv("ROLLBAR_CONFIG_FILE", location);
 
-      const { resolveUserAuthContext } = await import("../../src/config.js");
+      const { resolveUserAuthContext } = await loadLocalAuth();
 
-      expect(resolveUserAuthContext().token).toBe("home-user");
+      expect((await resolveUserAuthContext()).token).toBe("home-user");
       expect(process.exit).not.toHaveBeenCalled();
       expect(fetch).not.toHaveBeenCalled();
     },
@@ -105,7 +106,7 @@ describe("working-directory configuration", () => {
     vi.stubEnv("ROLLBAR_CONFIG_FILE", "~/selected.json");
     vi.stubEnv("ROLLBAR_USER_ACCESS_TOKEN", "env-user");
 
-    await import("../../src/config.js");
+    await loadLocalAuth();
 
     expect(process.exit).toHaveBeenCalledWith(1);
     expect(console.error).toHaveBeenCalledWith(
@@ -125,7 +126,7 @@ describe("working-directory configuration", () => {
       );
       vi.stubEnv(tokenName, "env-fixture");
 
-      const { resolveAuthContext } = await import("../../src/config.js");
+      const { resolveAuthContext } = await loadLocalAuth();
       expect(await resolveAuthContext(undefined)).toMatchObject({
         token: "env-fixture",
         apiBase: defaultApi,
@@ -148,7 +149,7 @@ describe("working-directory configuration", () => {
     async (proxy) => {
       writeFileSync(".env", `${proxy}=http://proxy.example:8080\n`);
       vi.stubEnv("ROLLBAR_USER_ACCESS_TOKEN", "env-fixture");
-      await import("../../src/config.js");
+      await loadLocalAuth();
       await import("../../src/utils/proxy.js");
       expect(process.env[proxy]).toBeUndefined();
       expect(fixtures.proxy).not.toHaveBeenCalled();
@@ -166,7 +167,7 @@ describe("working-directory configuration", () => {
         `${setting}=${setting === "ROLLBAR_CONFIG_FILE" ? selected : "dotenv-fixture"}\n`,
       );
 
-      await import("../../src/config.js");
+      await loadLocalAuth();
       expect(process.exit).toHaveBeenCalledWith(1);
       expect(console.error).toHaveBeenCalledWith(
         expect.stringContaining("No Rollbar configuration found"),
@@ -192,7 +193,7 @@ describe("configuration priority", () => {
         vi.stubEnv(tokenName, "env-user");
         vi.stubEnv("ROLLBAR_API_BASE", apiBase);
 
-        const { resolveAuthContext } = await import("../../src/config.js");
+        const { resolveAuthContext } = await loadLocalAuth();
         const expectedApi = apiBase ?? defaultApi;
         expect(await resolveAuthContext(undefined)).toMatchObject({
           token: "env-user",
@@ -218,8 +219,8 @@ describe("configuration priority", () => {
       "{ invalid json",
     );
     vi.stubEnv("ROLLBAR_USER_ACCESS_TOKEN", "env-user");
-    const { resolveUserAuthContext } = await import("../../src/config.js");
-    expect(resolveUserAuthContext()).toEqual({
+    const { resolveUserAuthContext } = await loadLocalAuth();
+    expect(await resolveUserAuthContext()).toEqual({
       token: "env-user",
       tokenType: "user",
       apiBase: defaultApi,
@@ -237,8 +238,8 @@ describe("configuration priority", () => {
     );
     for (const name of tokens) vi.stubEnv(name, "  ");
     vi.stubEnv("ROLLBAR_API_BASE", "https://env.example/api/1");
-    const { resolveUserAuthContext } = await import("../../src/config.js");
-    expect(resolveUserAuthContext()).toEqual({
+    const { resolveUserAuthContext } = await loadLocalAuth();
+    expect(await resolveUserAuthContext()).toEqual({
       token: "home-user",
       tokenType: "user",
       apiBase: "http://localhost:12345/api/1",
@@ -257,7 +258,7 @@ describe("configuration priority", () => {
       if (invalid === "endpoint")
         vi.stubEnv("ROLLBAR_API_BASE", "http://env.example/api/1");
       else vi.stubEnv("ROLLBAR_ACCOUNT_ACCESS_TOKEN", "env-account");
-      await import("../../src/config.js");
+      await loadLocalAuth();
       expect(process.exit).toHaveBeenCalledWith(1);
       expect(fetch).not.toHaveBeenCalled();
     },
@@ -279,8 +280,8 @@ describe("configuration priority", () => {
     vi.stubEnv("ROLLBAR_CONFIG_FILE", selected);
     vi.stubEnv("ROLLBAR_USER_ACCESS_TOKEN", "env-user");
     vi.stubEnv("ROLLBAR_API_BASE", "https://env.example/api/1");
-    const { resolveUserAuthContext } = await import("../../src/config.js");
-    expect(resolveUserAuthContext()).toEqual({
+    const { resolveUserAuthContext } = await loadLocalAuth();
+    expect(await resolveUserAuthContext()).toEqual({
       token: "selected-user",
       tokenType: "user",
       apiBase: "http://localhost:12345/api/1",
