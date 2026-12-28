@@ -135,6 +135,31 @@ describe("sendWithAccess", () => {
     expect(cancel).toHaveBeenCalled();
   });
 
+  it("sends the renewed request even when the 401's body has already failed", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.error(new Error("aborted"));
+            },
+          }),
+          { status: 401 },
+        ),
+      )
+      .mockResolvedValueOnce(response(200));
+    const renew = vi.fn(async () => "jwt-2");
+
+    const result = await sendWithAccess(url, {
+      token: "jwt-1",
+      tokenType: "oauth",
+      renew,
+    });
+
+    expect(result.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("doesn't renew after other errors", async () => {
     fetchMock.mockResolvedValueOnce(response(403));
     const renew = vi.fn();

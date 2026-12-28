@@ -71,14 +71,18 @@ export async function sendWithAccess(
   try {
     renewed = await access.renew(token);
   } catch (error) {
-    await response.body?.cancel();
+    await discardBody(response);
     throw error;
   }
   if (renewed === token) {
     return response;
   }
-  await response.body?.cancel();
+  await discardBody(response);
   return send(renewed);
+}
+
+async function discardBody(response: Response): Promise<void> {
+  await response.body?.cancel().catch(() => {});
 }
 
 // Builds a short, actionable hint appended to 401/403 error messages,
