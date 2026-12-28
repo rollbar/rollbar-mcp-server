@@ -14,7 +14,7 @@ describe("importing @rollbar/mcp-server/hosted", () => {
     const repo = fileURLToPath(new URL("../..", import.meta.url));
     const dir = await mkdtemp(path.join(tmpdir(), "rollbar-hosted-import-"));
     try {
-      // A .env the server's dotenv would load, and a proxy it would install.
+      // A .env nothing should load, and a proxy the stdio server would install.
       await writeFile(
         path.join(dir, ".env"),
         "ROLLBAR_ACCESS_TOKEN=from-dotenv\n",

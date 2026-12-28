@@ -11,7 +11,6 @@ import { jsonResponse, makeTempDir, NOW } from "../unit/oauth/helpers.js";
 // A stored login and a configured project token, with real registration,
 // auth and HTTP handling. Only the config file and the network are
 // substituted.
-vi.mock("dotenv", () => ({ default: { config: vi.fn() } }));
 const files = vi.hoisted(() => ({ exists: vi.fn(), read: vi.fn() }));
 vi.mock("node:fs", () => ({
   existsSync: files.exists,

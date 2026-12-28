@@ -46,7 +46,7 @@ export async function loadLocalCredentials(
   const credentials = loadConfig();
   if (!credentials && !(await hasLogin(storedLogin))) {
     return exitWithError(
-      `Error: No Rollbar configuration found. Run "${LOGIN_COMMAND}" to log in, or set ROLLBAR_USER_ACCESS_TOKEN, ROLLBAR_ACCESS_TOKEN or ROLLBAR_ACCOUNT_ACCESS_TOKEN, or create .rollbar-mcp.json (in cwd or home), or set ROLLBAR_CONFIG_FILE.`,
+      `Error: No Rollbar configuration found. Run "${LOGIN_COMMAND}" to log in, or set ROLLBAR_USER_ACCESS_TOKEN, ROLLBAR_ACCESS_TOKEN or ROLLBAR_ACCOUNT_ACCESS_TOKEN, or create ~/.rollbar-mcp.json, or set ROLLBAR_CONFIG_FILE.`,
     );
   }
   return {

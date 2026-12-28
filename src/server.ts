@@ -1,4 +1,3 @@
-import "./load-env.js";
 import "./utils/proxy.js";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { createLocalAuth, loadLocalCredentials } from "./local-auth.js";

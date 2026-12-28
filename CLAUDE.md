@@ -18,6 +18,6 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Imports: Use `.js` extension in import paths for ESM compatibility
 - Interface naming: Prefix with descriptive name (e.g., `RollbarApiResponse`)
 - API interactions: Use helper functions like `makeRollbarRequest`
-- Environment: Use dotenv for configuration
+- Environment: Read settings from `process.env`; never load `.env` or config files from the working directory
 - Type safety: Use Zod for runtime type validation
 - Error responses: Return structured error messages with type info
