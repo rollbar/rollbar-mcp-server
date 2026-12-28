@@ -135,6 +135,31 @@ describe("sendWithAccess", () => {
     expect(cancel).toHaveBeenCalled();
   });
 
+  it("sends the renewed request even when the 401's body has already failed", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.error(new Error("aborted"));
+            },
+          }),
+          { status: 401 },
+        ),
+      )
+      .mockResolvedValueOnce(response(200));
+    const renew = vi.fn(async () => "jwt-2");
+
+    const result = await sendWithAccess(url, {
+      token: "jwt-1",
+      tokenType: "oauth",
+      renew,
+    });
+
+    expect(result.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("doesn't renew after other errors", async () => {
     fetchMock.mockResolvedValueOnce(response(403));
     const renew = vi.fn();
@@ -178,7 +203,9 @@ describe("makeRollbarRequest with an OAuth access token", () => {
   });
 
   it("says to log in again when the token is refused", async () => {
-    fetchMock.mockResolvedValueOnce(response(401, { message: "Invalid token" }));
+    fetchMock.mockResolvedValueOnce(
+      response(401, { message: "Invalid token" }),
+    );
 
     await expect(
       makeRollbarRequest(url, "get-item-details", {
@@ -199,5 +226,63 @@ describe("makeRollbarRequest with an OAuth access token", () => {
         tokenType: "oauth",
       }),
     ).rejects.toThrow(/logged-in Rollbar user .* or the login lacks the scope/);
+  });
+});
+
+describe("sendWithAccess request timeout", () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("gives every request an abort signal", async () => {
+    fetchMock.mockResolvedValueOnce(response(200));
+
+    await sendWithAccess(url, { token: "tok", tokenType: "project" });
+
+    const init = (fetchMock.mock.calls[0] as [string, RequestInit])[1];
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("fails with a timeout error when the API never answers", async () => {
+    const controller = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+    fetchMock.mockImplementationOnce(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () =>
+            reject(new Error("This operation was aborted")),
+          );
+        }),
+    );
+
+    const pending = sendWithAccess(url, { token: "tok", tokenType: "project" });
+    controller.abort();
+
+    await expect(pending).rejects.toThrow(
+      "Rollbar API request timed out after 60s",
+    );
+  });
+
+  it("still honours a signal passed by the caller", async () => {
+    fetchMock.mockResolvedValueOnce(response(200));
+    const caller = new AbortController();
+
+    await sendWithAccess(
+      url,
+      { token: "tok", tokenType: "project" },
+      { signal: caller.signal },
+    );
+    caller.abort();
+
+    const init = (fetchMock.mock.calls[0] as [string, RequestInit])[1];
+    expect(init.signal?.aborted).toBe(true);
   });
 });

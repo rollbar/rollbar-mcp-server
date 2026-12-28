@@ -121,6 +121,7 @@ describe("agent task discovery over MCP", () => {
       `${apiBase}/agent_tasks?project_slug=example-project&item_counter=27024`,
       {
         method: "GET",
+        signal: expect.any(AbortSignal),
         headers: {
           "X-Rollbar-Access-Token": "personal-read-token",
           Accept: "application/json",

@@ -39,6 +39,7 @@ describe('api utilities', () => {
       const result = await makeRollbarRequest(testUrl, 'test-tool', access);
 
       expect(fetchMock).toHaveBeenCalledWith(testUrl, {
+        signal: expect.any(AbortSignal),
         headers: {
           'User-Agent': 'test-user-agent (tool: test-tool)',
           'X-Rollbar-Access-Token': 'test-token',
@@ -157,6 +158,7 @@ describe('api utilities', () => {
       await makeRollbarRequest(testUrl, 'get-item-details', access);
 
       expect(fetchMock).toHaveBeenCalledWith(testUrl, {
+        signal: expect.any(AbortSignal),
         headers: {
           'User-Agent': 'test-user-agent (tool: get-item-details)',
           'X-Rollbar-Access-Token': 'test-token',
@@ -174,6 +176,7 @@ describe('api utilities', () => {
 
       await makeRollbarRequest(testUrl, 'list-items', access);
       expect(fetchMock).toHaveBeenLastCalledWith(testUrl, {
+        signal: expect.any(AbortSignal),
         headers: {
           'User-Agent': 'test-user-agent (tool: list-items)',
           'X-Rollbar-Access-Token': 'test-token',
@@ -183,6 +186,7 @@ describe('api utilities', () => {
 
       await makeRollbarRequest(testUrl, 'update-item', access);
       expect(fetchMock).toHaveBeenLastCalledWith(testUrl, {
+        signal: expect.any(AbortSignal),
         headers: {
           'User-Agent': 'test-user-agent (tool: update-item)',
           'X-Rollbar-Access-Token': 'test-token',
