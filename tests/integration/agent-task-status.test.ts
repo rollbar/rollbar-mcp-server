@@ -97,6 +97,7 @@ describe("agent task status over MCP", () => {
       `${apiBase}/agent_tasks/run-id`,
       {
         method: "GET",
+        signal: expect.any(AbortSignal),
         headers: {
           "X-Rollbar-Access-Token": "personal-read-token",
           Accept: "application/json",

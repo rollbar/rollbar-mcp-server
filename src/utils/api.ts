@@ -1,6 +1,13 @@
 import type { ApiAccess } from "../auth.js";
 import { getUserAgent } from "../config.js";
 
+/**
+ * Longest one Rollbar API request may take, reading the body included. Every
+ * tool goes through sendWithAccess, and several share the projects lookup, so
+ * without a limit one stalled response would hang them all.
+ */
+export const REQUEST_TIMEOUT_MS = 60_000;
+
 type RequestAccess = Pick<
   ApiAccess,
   "token" | "tokenType" | "renew" | "currentToken" | "fetch" | "hosted"
@@ -33,14 +40,28 @@ export async function sendWithAccess(
   } = {},
 ): Promise<Response> {
   const fetchFn = access.fetch ?? fetch;
-  const send = (token: string) =>
-    fetchFn(url, {
-      ...init,
-      headers: {
-        ...init.headers,
-        ...authHeaders({ token, tokenType: access.tokenType }),
-      },
-    });
+  const send = async (token: string) => {
+    // A fetch signal also covers reading the body, so a response that stalls
+    // or keeps dripping fails here instead of hanging the tool call.
+    const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+    try {
+      return await fetchFn(url, {
+        ...init,
+        signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
+        headers: {
+          ...init.headers,
+          ...authHeaders({ token, tokenType: access.tokenType }),
+        },
+      });
+    } catch (error) {
+      if (timeout.aborted) {
+        throw new Error(
+          `Rollbar API request timed out after ${REQUEST_TIMEOUT_MS / 1000}s: ${url}`,
+        );
+      }
+      throw error;
+    }
+  };
   const token = access.currentToken?.() ?? access.token;
   const response = await send(token);
   if (response.status !== 401 || !access.renew) {

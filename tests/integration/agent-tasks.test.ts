@@ -130,6 +130,7 @@ describe("agent task starts over MCP", () => {
         `${apiBase}/agent_tasks/${kind}`,
         {
           method: "POST",
+          signal: expect.any(AbortSignal),
           headers: {
             "X-Rollbar-Access-Token": "user-write-token",
             "Content-Type": "application/json",

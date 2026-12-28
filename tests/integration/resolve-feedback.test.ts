@@ -111,6 +111,7 @@ describe("Resolve feedback over MCP", () => {
       `${apiBase}/agent_tasks/resolve-run/feedback`,
       {
         method: "POST",
+        signal: expect.any(AbortSignal),
         headers: {
           "X-Rollbar-Access-Token": "personal-write-token",
           "Content-Type": "application/json",
